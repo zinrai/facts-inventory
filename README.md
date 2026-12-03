@@ -149,14 +149,19 @@ The image is for development; releases ship the binary and packages only.
 each as the record files of one host and the names of the hosts like it:
 Debian 12 on PowerEdge servers, Debian 13 on ProLiant servers and Debian
 13 virtual machines with Docker, and, under `-old`, hosts of the first and
-the last whose openssl, kernel and BIOS are behind. Write the hosts of each
-group with [facts-fixture](https://github.com/zinrai/facts-fixture), and
-send each host's files:
+the last whose openssl, kernel and BIOS are behind. Every host has an
+address of its own in 10.0.0.0/8, a /16 per group, as the documentation
+addresses of IPv4 are too few for them; these may be addresses of real
+hosts on your network, so run nothing against the fake ones. Write the
+hosts of each group with
+[facts-fixture](https://github.com/zinrai/facts-fixture), and send each
+host's files:
 
 ```bash
 $ out=$(mktemp -d)
 $ for g in examples/*/; do facts-fixture -template $g -out $out/$(basename $g) -names $g/names.txt \
-    -seed example -unique serial,uuid,mac_address,permanent_mac_address,wwid -at "$(date -u +%FT%TZ)"; done
+    -seed example -unique serial,uuid,mac_address,permanent_mac_address,wwid \
+    -addresses 10.0.0.0/8,2001:db8::/32 -at "$(date -u +%FT%TZ)"; done
 $ printf '%s\n' $out/*/*/*.jsonl | xargs -P 8 -I {} curl -sSf -o /dev/null --data-binary @{} http://127.0.0.1:8080/api/records
 ```
 
