@@ -86,6 +86,20 @@ func TestPerHostPropertiesFoldIntoOneRow(t *testing.T) {
 	}
 }
 
+func TestAHostWithTwoObjectsOfAFoldedRowIsCountedOnce(t *testing.T) {
+	h, s := mustHandler(t)
+	for i := range foldOver + 1 {
+		disks := fmt.Sprintf(`{"disks":[{"model":"MZ7L3480","serial":"A%04d"},{"model":"MZ7L3480","serial":"B%04d"}]}`, i, i)
+		mustPost(t, h, line(fmt.Sprintf("%032x", i+1), "block", "2026-12-01T00:00:00Z", disks))
+	}
+
+	rows := mustSearch(t, s, "MZ7L3480", matchIs)
+
+	if len(rows) != 1 || rows[0].Hosts != foldOver+1 {
+		t.Fatalf("rows = %+v, want one row of %d hosts, each with two disks of the model", rows, foldOver+1)
+	}
+}
+
 func TestPerHostPropertiesFoldBesideAnObjectEveryHostShares(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range foldOver + 1 {

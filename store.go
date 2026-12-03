@@ -38,6 +38,10 @@ type hostSummary struct {
 var errNoHost = errors.New("no such host")
 
 func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
+	// No JIT, for these connections alone: PostgreSQL compiles a query it
+	// takes for costly, as the search's, and compiling takes a second
+	// where running takes a tenth.
+	config.ConnConfig.RuntimeParams["jit"] = "off"
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, err
