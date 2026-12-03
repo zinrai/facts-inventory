@@ -21,7 +21,7 @@ type foundQuery struct {
 	Object   node
 	PerHost  []string
 	Q        string
-	Prefix   bool
+	Match    match
 }
 
 // foundHost is a host that has what a row describes, with the times a
@@ -40,15 +40,11 @@ type foundHost struct {
 // nil list, which reaches PostgreSQL as NULL, and obj - NULL matches
 // nothing.
 func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, error) {
-	byValue := valueIs
-	if f.Prefix {
-		byValue = valueStartsWith
-	}
 	rows, err := s.pool.Query(ctx, `
 SELECT l.machine_id, l.host, l.generated_at, l.received_at, o.obj
 FROM objects o JOIN host_objects h ON h.object_id = o.id
 JOIN latest l ON l.machine_id = h.machine_id AND l.producer = h.producer AND l.kind = h.kind
-WHERE o.id IN (`+byValue+`)
+WHERE o.id IN (`+valuesBy[f.Match]+`)
   AND o.producer = $2 AND o.kind = $3 AND o.obj - coalesce($4::text[], '{}') = $5::jsonb
 ORDER BY l.host, l.machine_id`, f.Q, f.Producer, f.Kind, f.PerHost, f.Object.JSON())
 	if err != nil {
@@ -95,15 +91,17 @@ func (r searchRow) FoundURL() string {
 		v.Set("per_host", strings.Join(r.PerHost, ","))
 	}
 	v.Set("q", r.q)
-	if r.prefix {
-		v.Set("match", "prefix")
-	}
+	v.Set("match", string(r.match))
 	return "/api/found?" + v.Encode()
 }
 
 func parseFoundQuery(v url.Values) (foundQuery, error) {
-	f := foundQuery{Producer: v.Get("producer"), Kind: v.Get("kind"), Q: v.Get("q"), Prefix: v.Get("match") == "prefix"}
+	f := foundQuery{Producer: v.Get("producer"), Kind: v.Get("kind"), Q: v.Get("q")}
 	var err error
+	f.Match, err = parseMatch(v.Get("match"))
+	if err != nil {
+		return f, err
+	}
 	f.Object, err = parseNode([]byte(v.Get("object")))
 	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" || f.Q == "" {
 		return f, errors.New("producer, kind, object and q are required")

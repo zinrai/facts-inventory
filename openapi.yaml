@@ -80,7 +80,7 @@ paths:
             type: string
         - name: match
           in: query
-          description: With prefix, the hosts whose name starts with host.
+          description: With prefix, the hosts whose name starts with host; with contains, those whose name contains it.
           schema:
             $ref: "#/components/schemas/Match"
         - name: order
@@ -147,7 +147,7 @@ paths:
             minLength: 1
         - name: match
           in: query
-          description: With prefix, the values that start with q.
+          description: With prefix, the values that start with q; with contains, those that contain it.
           schema:
             $ref: "#/components/schemas/Match"
       responses:
@@ -195,7 +195,7 @@ components:
   schemas:
     Match:
       type: string
-      enum: [is, prefix]
+      enum: [is, prefix, contains]
       default: is
     MachineID:
       type: string

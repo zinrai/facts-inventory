@@ -16,7 +16,7 @@ func TestFoldedRowListsOnlyTheHostsThatMatched(t *testing.T) {
 		mustPost(t, h, line(fmt.Sprintf("%032x", i+1), "net", "2026-12-01T00:00:00Z", address))
 	}
 
-	rows := mustSearch(t, s, "10.3.", true)
+	rows := mustSearch(t, s, "10.3.", matchPrefix)
 
 	if len(rows) != 1 || rows[0].Hosts != foldOver+1 {
 		t.Fatalf("rows = %+v, want one row of the %d hosts in 10.3.", rows, foldOver+1)

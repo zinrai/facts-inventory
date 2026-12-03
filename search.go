@@ -24,16 +24,20 @@ type searchRow struct {
 	PerHost  []string
 	Hosts    int
 	q        string
-	prefix   bool
+	match    match
 }
 
-// Objects by a value of theirs, through object_values. A prefix is a range:
-// in the C collation every string that starts with $1 sorts from $1 up to
-// $1 followed by the highest code point.
-const (
-	valueIs         = `SELECT object_id FROM object_values WHERE value = $1`
-	valueStartsWith = `SELECT object_id FROM object_values WHERE value >= $1 AND value < $1 || chr(1114111)`
-)
+// valuesBy are the objects by a value of theirs, through object_values. A
+// prefix is a range: in the C collation every string that starts with $1
+// sorts from $1 up to $1 followed by the highest code point. What contains
+// $1 has no such range and reads every value, about a second for those of
+// 100000 hosts. LIKE, not strpos: a trigram index, when that second is too
+// long, answers LIKE and nothing else changes.
+var valuesBy = map[match]string{
+	matchIs:       `SELECT object_id FROM object_values WHERE value = $1`,
+	matchPrefix:   `SELECT object_id FROM object_values WHERE value >= $1 AND value < $1 || chr(1114111)`,
+	matchContains: `SELECT object_id FROM object_values WHERE value LIKE ` + likeContaining,
+}
 
 // foldOver is how many objects of one shape, each of a single host, may
 // match before their differing properties are folded. Few such rows are
@@ -77,20 +81,16 @@ GROUP BY m.producer, m.kind, coalesce(p.keys, '{}'), m.obj - coalesce(p.keys, '{
 ORDER BY 1, 2, hosts DESC, 4
 LIMIT $2`
 
-// search returns what the hosts that have a string value equal to q, or
-// starting with it, have in common, by producer and kind, the most common
-// first. The second result tells whether the limit cut the list.
-func (s *store) search(ctx context.Context, q string, prefix bool) ([]searchRow, bool, error) {
-	byValue := valueIs
-	if prefix {
-		byValue = valueStartsWith
-	}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(searchSQL, byValue), q, searchLimit+1, foldOver)
+// search returns what the hosts that have a string value matching q have
+// in common, by producer and kind, the most common first. The second
+// result tells whether the limit cut the list.
+func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, bool, error) {
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(searchSQL, valuesBy[m]), q, searchLimit+1, foldOver)
 	if err != nil {
 		return nil, false, err
 	}
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (searchRow, error) {
-		r := searchRow{q: q, prefix: prefix}
+		r := searchRow{q: q, match: m}
 		var written string
 		if err := row.Scan(&r.Producer, &r.Kind, &r.PerHost, &written, &r.Hosts); err != nil {
 			return r, err

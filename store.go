@@ -228,13 +228,14 @@ SELECT machine_id, host, last_generated_at, last_received_at, records,
     FROM latest GROUP BY machine_id
 ) h WHERE %s ORDER BY %s`
 
-// Hosts by name. C collation, as the search's values have: a prefix is the
-// range from $1 up to $1 followed by the highest code point.
-const (
-	anyHost        = `$1 = ''`
-	hostIs         = `host COLLATE "C" = $1`
-	hostStartsWith = `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`
-)
+// Hosts by name, compared as the search compares values.
+const anyHost = `$1 = ''`
+
+var hostsBy = map[match]string{
+	matchIs:       `host COLLATE "C" = $1`,
+	matchPrefix:   `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`,
+	matchContains: `host COLLATE "C" LIKE ` + likeContaining,
+}
 
 // hostOrders are the orders the hosts can be asked in, by the name a
 // client gives. An order is a question, not a column to sort by: oldest
@@ -244,15 +245,12 @@ var hostOrders = map[string]string{
 	"oldest": `oldest_generated_at, host, machine_id`,
 }
 
-// hosts returns every host, or with a name those named so, or whose name
-// starts with it, in one of hostOrders.
-func (s *store) hosts(ctx context.Context, name string, prefix bool, order string) ([]hostSummary, error) {
+// hosts returns every host, or with a name those whose name matches it,
+// in one of hostOrders.
+func (s *store) hosts(ctx context.Context, name string, m match, order string) ([]hostSummary, error) {
 	byName := anyHost
 	if name != "" {
-		byName = hostIs
-	}
-	if name != "" && prefix {
-		byName = hostStartsWith
+		byName = hostsBy[m]
 	}
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, hostOrders[order]), name)
 	if err != nil {

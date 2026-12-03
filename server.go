@@ -84,7 +84,7 @@ func getRecords(w http.ResponseWriter, r *http.Request, s *store) {
 }
 
 // getHosts answers the hosts:
-// GET /api/hosts[?host=NAME[&match=prefix]][&order=host|oldest].
+// GET /api/hosts[?host=NAME[&match=prefix|contains]][&order=host|oldest].
 func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
 	order := r.URL.Query().Get("order")
 	if order == "" {
@@ -94,7 +94,12 @@ func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
 		http.Error(w, "order is host or oldest", http.StatusBadRequest)
 		return
 	}
-	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), r.URL.Query().Get("match") == "prefix", order)
+	m, err := parseMatch(r.URL.Query().Get("match"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), m, order)
 	if err != nil {
 		serverError(w, "listing hosts", err)
 		return
@@ -120,7 +125,7 @@ func getHost(w http.ResponseWriter, r *http.Request, s *store) {
 }
 
 // searchAPI answers what the hosts that have a value have in common:
-// GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
+// GET /api/search?q=VALUE[&match=prefix|contains]. A row's found is the URL of its
 // hosts, for a client to follow as it is: what makes a row may change.
 func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -128,7 +133,12 @@ func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		http.Error(w, "q is required", http.StatusBadRequest)
 		return
 	}
-	rows, truncated, err := s.search(r.Context(), q, r.URL.Query().Get("match") == "prefix")
+	m, err := parseMatch(r.URL.Query().Get("match"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	rows, truncated, err := s.search(r.Context(), q, m)
 	if err != nil {
 		serverError(w, "searching", err)
 		return
@@ -165,10 +175,6 @@ func foundAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		serverError(w, "reading hosts", err)
 		return
 	}
-	match := "is"
-	if f.Prefix {
-		match = "prefix"
-	}
 	writeJSON(w, struct {
 		Producer string          `json:"producer"`
 		Kind     string          `json:"kind"`
@@ -177,7 +183,7 @@ func foundAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		Q        string          `json:"q"`
 		Match    string          `json:"match"`
 		Hosts    []foundHost     `json:"hosts"`
-	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Q, match, orEmpty(hosts)})
+	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Q, string(f.Match), orEmpty(hosts)})
 }
 
 // orEmpty keeps a list without items from being sent as null.

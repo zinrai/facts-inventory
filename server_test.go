@@ -83,3 +83,15 @@ func TestAnOrderThatIsNotKnownIsRefused(t *testing.T) {
 		t.Errorf("GET /api/hosts?order=size = %d, want 400: an order is not a column to sort by", resp.Code)
 	}
 }
+
+func TestAMatchThatIsNotKnownIsRefused(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	for _, url := range []string{"/api/search?q=openssl&match=suffix", "/api/hosts?host=node&match=suffix"} {
+		resp := httptest.NewRecorder()
+		h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, url, nil))
+		if resp.Code != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400: it must not be answered as another match", url, resp.Code)
+		}
+	}
+}

@@ -98,10 +98,11 @@ connection is closed without the end of the body.
 
 ### Hosts
 
-`GET /api/hosts[?host=NAME[&match=prefix]][&order=oldest]` answers the hosts
-as JSON, by name, each with when it last sent and its `oldest_record`, the
-one generated longest ago. With `host`, only the hosts of that name, or
-with `match=prefix` those whose name starts with it. With `order=oldest`,
+`GET /api/hosts[?host=NAME[&match=prefix|contains]][&order=oldest]` answers
+the hosts as JSON, by name, each with when it last sent and its
+`oldest_record`, the one generated longest ago. With `host`, only the hosts
+of that name, or with `match` those whose name starts with it or contains
+it. With `order=oldest`,
 the hosts with the oldest `oldest_record` come first: those that send no
 more, and those with a producer that no longer generates its record.
 
@@ -111,11 +112,17 @@ when no record of the host is kept.
 
 ### Search
 
-`GET /api/search?q=VALUE[&match=prefix]` is for the question that comes
-most often: which hosts have a vulnerable package, a kernel, a BIOS
+`GET /api/search?q=VALUE[&match=prefix|contains]` is for the question that
+comes most often: which hosts have a vulnerable package, a kernel, a BIOS
 version, a disk model, a serial. It looks through every string value the
-hosts sent, of every producer and kind, either equal to `q` or starting
-with it (`linux-image-` finds every kernel package).
+hosts sent, of every producer and kind, for those equal to `q`, starting
+with it (`linux-image-` finds every kernel package) or containing it
+(`ssl` finds `openssl` and `libssl3`). Letters are compared as they are,
+upper case apart from lower.
+
+What starts with `q` is found through an index. What contains it is
+looked for in every value, which took about a second for the values of
+100000 hosts.
 
 The answer has `rows`, by producer and kind. Each row is an `object` the
 hosts sent, such as one package at one version, with how many `hosts` have
