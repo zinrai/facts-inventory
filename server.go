@@ -138,6 +138,10 @@ func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := checkPart(q, m); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	rows, truncated, err := s.search(r.Context(), q, m)
 	if err != nil {
 		serverError(w, "searching", err)

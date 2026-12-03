@@ -95,3 +95,21 @@ func TestAMatchThatIsNotKnownIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestAPartOfAValueTooShortToNarrowTheSearchIsRefused(t *testing.T) {
+	h, _ := mustHandler(t)
+	mustPost(t, h, line(hostA, "net", "2026-12-01T00:00:00Z", `{"interfaces":[{"name":"lo"}]}`))
+
+	for url, want := range map[string]int{
+		"/api/search?q=lo&match=contains": http.StatusBadRequest,
+		"/api/search?q=lo&match=prefix":   http.StatusBadRequest,
+		"/api/search?q=lo":                http.StatusOK,
+		"/api/search?q=lo0&match=prefix":  http.StatusOK,
+	} {
+		resp := httptest.NewRecorder()
+		h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, url, nil))
+		if resp.Code != want {
+			t.Errorf("GET %s = %d, want %d: a whole value may be short, a part of one not", url, resp.Code, want)
+		}
+	}
+}

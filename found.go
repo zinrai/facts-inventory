@@ -102,6 +102,9 @@ func parseFoundQuery(v url.Values) (foundQuery, error) {
 	if err != nil {
 		return f, err
 	}
+	if err := checkPart(f.Q, f.Match); err != nil {
+		return f, err
+	}
 	f.Object, err = parseNode([]byte(v.Get("object")))
 	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" || f.Q == "" {
 		return f, errors.New("producer, kind, object and q are required")

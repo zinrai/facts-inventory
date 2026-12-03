@@ -122,7 +122,8 @@ upper case apart from lower.
 
 What starts with `q` is found through an index. What contains it is
 looked for in every value, which took about a second for the values of
-100000 hosts.
+100000 hosts. For either, `q` has at least 3 characters, or the answer is
+`400`: fewer are in the values of nearly every object.
 
 The answer has `rows`, by producer and kind. Each row is an `object` the
 hosts sent, such as one package at one version, with how many `hosts` have

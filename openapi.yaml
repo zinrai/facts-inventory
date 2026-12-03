@@ -147,7 +147,9 @@ paths:
             minLength: 1
         - name: match
           in: query
-          description: With prefix, the values that start with q; with contains, those that contain it.
+          description: >-
+            With prefix, the values that start with q; with contains, those
+            that contain it. For either, q has at least 3 characters.
           schema:
             $ref: "#/components/schemas/Match"
       responses:
