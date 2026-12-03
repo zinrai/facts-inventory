@@ -141,21 +141,28 @@ password, `facts`, is for development only:
 
 ```bash
 $ docker compose up -d --build --wait
-$ curl --data-binary @hostfacts.jsonl http://127.0.0.1:8080/api/records
 ```
 
 The image is for development; releases ship the binary and packages only.
 
-To try the pages with as many hosts as yours, write them with
-[facts-fixture](https://github.com/zinrai/facts-fixture) from the record
-files of one real host in `template/`, one name a line in `names.txt`, and
+[examples/](examples) holds five groups of fictional hosts, 5000 in all,
+each as the record files of one host and the names of the hosts like it:
+Debian 12 on PowerEdge servers, Debian 13 on ProLiant servers and Debian
+13 virtual machines with Docker, and, under `-old`, hosts of the first and
+the last whose openssl, kernel and BIOS are behind. Write the hosts of each
+group with [facts-fixture](https://github.com/zinrai/facts-fixture), and
 send each host's files:
 
 ```bash
-$ facts-fixture -template template -out hosts -names names.txt -seed dev \
-    -unique serial,uuid,mac_address,permanent_mac_address,wwid -at "$(date -u +%FT%TZ)"
-$ for f in hosts/*/*.jsonl; do curl -sS --data-binary @"$f" http://127.0.0.1:8080/api/records; done
+$ out=$(mktemp -d)
+$ for g in examples/*/; do facts-fixture -template $g -out $out/$(basename $g) -names $g/names.txt \
+    -seed example -unique serial,uuid,mac_address,permanent_mac_address,wwid -at "$(date -u +%FT%TZ)"; done
+$ printf '%s\n' $out/*/*/*.jsonl | xargs -P 8 -I {} curl -sSf -o /dev/null --data-binary @{} http://127.0.0.1:8080/api/records
 ```
+
+Then search for `openssl` to see which hosts are behind, or for
+`web-tokyo-` as the start of a host name. To try hosts like yours, take
+the record files of one of them as the template, as facts-fixture shows.
 
 Stop it and drop its data:
 
