@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 )
 
 // node is a JSON value with its object members in the order the producer
 // wrote them. encoding/json's maps and PostgreSQL's jsonb both reorder keys,
-// and a page that lists a disk's serial before its model reads as noise.
+// and a disk listed with its serial before its model reads as noise.
 type node struct {
 	kind    nodeKind
 	members []member
@@ -93,64 +92,9 @@ func decodeArray(dec *json.Decoder) (node, error) {
 	return n, err
 }
 
-// The methods below are what the page templates see.
-
-func (n node) IsScalar() bool { return n.kind == scalarNode }
-func (n node) IsObject() bool { return n.kind == objectNode }
-func (n node) IsArray() bool  { return n.kind == arrayNode }
-func (n node) IsMissing() bool {
-	return n.kind == missingNode
-}
-func (n node) Text() string      { return n.scalar }
-func (n node) Members() []member { return n.members }
-func (n node) Items() []node     { return n.items }
-
-// IsTable tells whether the value is a list of objects, shown as a table
-// with one row per object.
-func (n node) IsTable() bool {
-	if n.kind != arrayNode || len(n.items) == 0 {
-		return false
-	}
-	for _, item := range n.items {
-		if item.kind != objectNode {
-			return false
-		}
-	}
-	return true
-}
-
-// Columns returns the keys of a list of objects in the order they first
-// appear: objects of one list may not all have the same keys.
-func (n node) Columns() []string {
-	return columnsOf(n.items)
-}
-
-func columnsOf(objects []node) []string {
-	var keys []string
-	for _, o := range objects {
-		keys = appendMissing(keys, o.keys())
-	}
-	return keys
-}
-
-func (n node) keys() []string {
-	var keys []string
-	for _, m := range n.members {
-		keys = append(keys, m.Key)
-	}
-	return keys
-}
-
-// appendMissing appends the items of more that list lacks, keeping the
-// order they first appear in.
-func appendMissing(list, more []string) []string {
-	for _, item := range more {
-		if !slices.Contains(list, item) {
-			list = append(list, item)
-		}
-	}
-	return list
-}
+func (n node) IsObject() bool  { return n.kind == objectNode }
+func (n node) IsMissing() bool { return n.kind == missingNode }
+func (n node) Text() string    { return n.scalar }
 
 func (n node) Get(key string) node {
 	for _, m := range n.members {

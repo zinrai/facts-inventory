@@ -2,13 +2,16 @@
 
 facts-inventory receives the records of
 [hostfacts](https://github.com/zinrai/hostfacts) and other producers over
-HTTP, keeps them as received in PostgreSQL, and shows the hosts on a few
-pages. One binary serves the HTTP API and the pages.
+HTTP, keeps them as received in PostgreSQL, and gives them out and searches
+them over HTTP. It has no pages:
+[facts-ui](https://github.com/zinrai/facts-ui) shows the hosts to a person,
+and whatever hands the records to another system is one more client of the
+same API.
 
 It checks every line against hostfacts'
 [record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
-and shows records the same way whatever their kind. What a kind's data
-means, and what to do about it, is left to whoever reads them.
+and treats records the same way whatever their kind. What a kind's data
+means, and what to do about it, is left to its clients.
 
 ## Requirements
 
@@ -38,7 +41,7 @@ $ facts-inventory -version
   facts-inventory runs as.
 
 facts-inventory speaks plain HTTP, with no TLS, authentication or
-authorization, for the pages and the API alike. Listen on a loopback or
+authorization. Listen on a loopback or
 private address and put a proxy in front for those, such as nginx or a
 Kubernetes Ingress. Whoever can reach `POST /api/records` can write the
 records of any `machine_id`, so let through only the hosts. Let the proxy
@@ -70,39 +73,59 @@ bad line from holding back the others. A body may be up to 32 MiB.
 - `413`: the body is larger than 32 MiB.
 - `500`: storing failed, and nothing was stored; send the lines again.
 
-## Finding hosts
+## Reading
 
-The first page is a search, for the question that comes most often: which
-hosts have a vulnerable package, a kernel, a BIOS version, a disk model, a
-serial. It looks through every string value the hosts sent, of every
-producer and kind, either equal to what is typed or starting with it
-(`linux-image-` finds every kernel package).
+What is added to these requests and responses is added beside what is
+there: a path, a parameter and a property keep their meaning. A client
+ignores the properties it does not know.
 
-The result is a table per producer and kind. Each row is an object the
-hosts sent, such as one package at one version, with how many hosts have
-it; identical objects are counted once. The cell that matched is marked
-and comes first. A row leads to the hosts that have the object, with when
-each record was generated and received, and their names as text for
-`ansible --limit @FILE`, or as CSV.
+### Records
+
+`GET /api/records[?producer=P][&kind=K][&machine_id=ID]` answers the latest
+records as JSON Lines, each line as its host sent it, so what it sends is
+what
+[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json)
+describes. Each parameter narrows the records; without any, every record of
+every host is sent. This is the request for what feeds another system: the
+packages of every host are `?producer=hostfacts-dpkg&kind=dpkg`.
+
+A response that ends before its last line was cut short by a failure; the
+connection is closed without the end of the body.
+
+### Hosts
+
+`GET /api/hosts[?host=NAME[&match=prefix]]` answers the hosts as JSON, by
+name, each with when it last sent. With `host`, only the hosts of that
+name, or with `match=prefix` those whose name starts with it.
+
+`GET /api/hosts/MACHINE_ID` answers when each record of a host was
+generated and received, which the records themselves cannot tell. `404`
+when no record of the host is kept.
+
+### Search
+
+`GET /api/search?q=VALUE[&match=prefix]` is for the question that comes
+most often: which hosts have a vulnerable package, a kernel, a BIOS
+version, a disk model, a serial. It looks through every string value the
+hosts sent, of every producer and kind, either equal to `q` or starting
+with it (`linux-image-` finds every kernel package).
+
+The answer has `rows`, by producer and kind. Each row is an `object` the
+hosts sent, such as one package at one version, with how many `hosts` have
+it; identical objects are counted once. When many hosts each have an
+object of their own that differs in a few properties, as servers of one
+model differ in their serial, they are counted on one row: `per_host` names
+those properties, and `object` is without them. Which properties those are
+is found from the values and may change; take them from the answer.
+`truncated` tells that there were more than 500 rows.
+
+A row's `found` is the URL of its hosts. Follow it as it is; what it is
+made of may change. `GET /api/found?...` answers the row again, with its
+`hosts`, each with its `own` values of the `per_host` properties.
 
 facts-inventory does not know what a kind's data means. It finds objects
-by their values and shows them from the shape of the JSON, so a new
-producer is searchable as soon as it sends. Whether a version is
-vulnerable is not for it to judge.
-
-- `/?q=VALUE[&match=prefix]`: the search.
-- `/found?producer=P&kind=K&object=JSON&q=VALUE[&per_host=KEYS][&match=prefix]`:
-  the hosts of a search row, as the search links to it; `&format=txt` and
-  `&format=csv` for other tools.
-- `/hosts`: every host, sortable by when it last sent.
-- `/hosts/MACHINE_ID`: the latest records of a host.
-- `GET /api/search?q=VALUE[&match=prefix]`: the search as JSON.
-- `GET /api/found?...`: the hosts of a search row as JSON, with the
-  parameters of `/found`.
-- `GET /api/hosts`: the hosts as JSON: `machine_id`, `host`,
-  `last_generated_at`, `last_received_at`, `records`.
-- `GET /api/hosts/MACHINE_ID`: the latest records of a host as JSON Lines,
-  as received.
+by their values, so a new producer is searchable as soon as it sends.
+Whether a version is vulnerable is not for it to judge.
 
 A host that stops sending keeps its records, and facts-inventory does not
 guess why: the host may be out of service, stopped, reinstalled with another
@@ -165,9 +188,15 @@ $ for g in examples/*/; do facts-fixture -template $g -out $out/$(basename $g) -
 $ printf '%s\n' $out/*/*/*.jsonl | xargs -P 8 -I {} curl -sSf -o /dev/null --data-binary @{} http://127.0.0.1:8080/api/records
 ```
 
-Then search for `openssl` to see which hosts are behind, or for
-`web-tokyo-` as the start of a host name. To try hosts like yours, take
-the record files of one of them as the template, as facts-fixture shows.
+Then ask which hosts are behind in openssl, or look at them with
+[facts-ui](https://github.com/zinrai/facts-ui):
+
+```bash
+$ curl -s 'http://127.0.0.1:8080/api/search?q=openssl'
+```
+
+To try hosts like yours, take the record files of one of them as the
+template, as facts-fixture shows.
 
 Stop it and drop its data:
 

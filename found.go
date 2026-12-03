@@ -84,26 +84,21 @@ func ownValues(obj map[string]any, keys []string) map[string]string {
 	return own
 }
 
+// FoundURL names the row's hosts: what a row is goes through the query
+// string, so that the server keeps nothing between the two requests.
 func (r searchRow) FoundURL() string {
-	return foundQuery{r.Producer, r.Kind, r.Object, r.PerHost, r.q, r.prefix}.url("")
-}
-
-func (f foundQuery) url(format string) string {
 	v := url.Values{}
-	v.Set("producer", f.Producer)
-	v.Set("kind", f.Kind)
-	v.Set("object", f.Object.JSON())
-	if len(f.PerHost) > 0 {
-		v.Set("per_host", strings.Join(f.PerHost, ","))
+	v.Set("producer", r.Producer)
+	v.Set("kind", r.Kind)
+	v.Set("object", r.Object.JSON())
+	if len(r.PerHost) > 0 {
+		v.Set("per_host", strings.Join(r.PerHost, ","))
 	}
-	v.Set("q", f.Q)
-	if f.Prefix {
+	v.Set("q", r.q)
+	if r.prefix {
 		v.Set("match", "prefix")
 	}
-	if format != "" {
-		v.Set("format", format)
-	}
-	return "/found?" + v.Encode()
+	return "/api/found?" + v.Encode()
 }
 
 func parseFoundQuery(v url.Values) (foundQuery, error) {

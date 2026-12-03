@@ -4,8 +4,9 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
+	"io"
 	"log"
-	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,8 +35,6 @@ type hostSummary struct {
 }
 
 var errNoHost = errors.New("no such host")
-
-var machineIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, config)
@@ -211,53 +210,109 @@ WHERE NOT EXISTS (SELECT 1 FROM host_objects h
 	return n, rows.Err()
 }
 
-// hosts summarizes every host, by host name. A host's name is the one in its
-// newest record. Both times are given, not a verdict on them: a host that
-// sends no more is old in both, a broken producer whose old file is still
-// sent only in the first, and why is for a person to find out.
-func (s *store) hosts(ctx context.Context) ([]hostSummary, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT machine_id, (array_agg(host ORDER BY generated_at DESC))[1], max(generated_at), max(received_at), count(*)
-FROM latest GROUP BY machine_id ORDER BY 2, 1`)
+// hostsSQL summarizes the hosts, by host name. A host's name is the one in
+// its newest record. Both times are given, not a verdict on them: a host
+// that sends no more is old in both, a broken producer whose old file is
+// still sent only in the first, and why is for a person to find out.
+const hostsSQL = `
+SELECT machine_id, host, last_generated_at, last_received_at, records FROM (
+    SELECT machine_id, (array_agg(host ORDER BY generated_at DESC))[1] AS host,
+           max(generated_at) AS last_generated_at, max(received_at) AS last_received_at, count(*) AS records
+    FROM latest GROUP BY machine_id
+) h WHERE %s ORDER BY host, machine_id`
+
+// Hosts by name. C collation, as the search's values have: a prefix is the
+// range from $1 up to $1 followed by the highest code point.
+const (
+	anyHost        = `$1 = ''`
+	hostIs         = `host COLLATE "C" = $1`
+	hostStartsWith = `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`
+)
+
+// hosts returns every host, or with a name those named so, or whose name
+// starts with it.
+func (s *store) hosts(ctx context.Context, name string, prefix bool) ([]hostSummary, error) {
+	byName := anyHost
+	if name != "" {
+		byName = hostIs
+	}
+	if name != "" && prefix {
+		byName = hostStartsWith
+	}
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName), name)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (hostSummary, error) {
+	hosts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (hostSummary, error) {
 		var h hostSummary
 		err := row.Scan(&h.MachineID, &h.Host, &h.LastGeneratedAt, &h.LastReceivedAt, &h.Records)
 		// UTC, not the zone of the session: the records' times are in UTC.
 		h.LastGeneratedAt, h.LastReceivedAt = h.LastGeneratedAt.UTC(), h.LastReceivedAt.UTC()
 		return h, err
 	})
+	return orEmpty(hosts), err
 }
 
-type storedRecord struct {
-	record
-	ReceivedAt time.Time
+// hostDetail is a host with when each of its records was generated and
+// received: a record as the host sent it cannot tell when it arrived.
+type hostDetail struct {
+	MachineID string       `json:"machine_id"`
+	Host      string       `json:"host"`
+	Records   []recordTime `json:"records"`
 }
 
-func (s *store) hostRecords(ctx context.Context, machineID string) ([]storedRecord, error) {
-	if !machineIDPattern.MatchString(machineID) {
-		return nil, errNoHost
-	}
-	rows, err := s.pool.Query(ctx, `SELECT line, received_at FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
+type recordTime struct {
+	Producer    string    `json:"producer"`
+	Kind        string    `json:"kind"`
+	GeneratedAt time.Time `json:"generated_at"`
+	ReceivedAt  time.Time `json:"received_at"`
+}
+
+func (s *store) host(ctx context.Context, machineID string) (hostDetail, error) {
+	h := hostDetail{MachineID: machineID}
+	rows, err := s.pool.Query(ctx, `
+SELECT producer, kind, generated_at, received_at, first_value(host) OVER (ORDER BY generated_at DESC)
+FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
 	if err != nil {
-		return nil, err
+		return h, err
 	}
-	records, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (storedRecord, error) {
-		var line string
-		var sr storedRecord
-		if err := row.Scan(&line, &sr.ReceivedAt); err != nil {
-			return sr, err
-		}
-		sr.record, err = parseRecord([]byte(line))
-		return sr, err
+	h.Records, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (recordTime, error) {
+		var t recordTime
+		err := row.Scan(&t.Producer, &t.Kind, &t.GeneratedAt, &t.ReceivedAt, &h.Host)
+		t.GeneratedAt, t.ReceivedAt = t.GeneratedAt.UTC(), t.ReceivedAt.UTC()
+		return t, err
 	})
+	if err == nil && len(h.Records) == 0 {
+		return h, errNoHost
+	}
+	return h, err
+}
+
+// recordFilter narrows the records to a producer, a kind and a host; an
+// empty property narrows nothing.
+type recordFilter struct {
+	producer, kind, machineID string
+}
+
+// writeRecords writes the latest records as received, one a line, row by
+// row: every record of thousands of hosts does not fit in memory.
+func (s *store) writeRecords(ctx context.Context, w io.Writer, f recordFilter) error {
+	rows, err := s.pool.Query(ctx, `
+SELECT line FROM latest
+WHERE ($1 = '' OR producer = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR machine_id = $3)
+ORDER BY machine_id, producer, kind`, f.producer, f.kind, f.machineID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if len(records) == 0 {
-		return nil, errNoHost
+	defer rows.Close()
+	for rows.Next() {
+		var line []byte
+		if err := rows.Scan(&line); err != nil {
+			return err
+		}
+		if _, err := w.Write(append(line, '\n')); err != nil {
+			return err
+		}
 	}
-	return records, nil
+	return rows.Err()
 }

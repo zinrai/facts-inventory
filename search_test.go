@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -64,7 +65,7 @@ func TestPerHostPropertiesFoldIntoOneRow(t *testing.T) {
 
 	rows := mustSearch(t, s, "PowerEdge R650", false)
 
-	if len(rows) != 1 || rows[0].Hosts != foldOver+1 || !rows[0].IsPerHost("serial") || !rows[0].Object.Get("serial").IsMissing() {
+	if len(rows) != 1 || rows[0].Hosts != foldOver+1 || !slices.Contains(rows[0].PerHost, "serial") || !rows[0].Object.Get("serial").IsMissing() {
 		t.Fatalf("rows = %+v, want one row of %d hosts with serial per host", rows, foldOver+1)
 	}
 	hosts := getFound(t, h, rows[0])
@@ -92,12 +93,14 @@ func TestHostsAreFoundByName(t *testing.T) {
 	h, s := mustHandler(t)
 	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
 
-	hosts, err := s.searchHosts(context.Background(), "node", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hosts) != 1 || hosts[0].Host != "node01" {
-		t.Errorf("hosts starting with node = %+v, want node01", hosts)
+	for name, want := range map[string]int{"node": 1, "ode": 0, "": 1} {
+		hosts, err := s.hosts(context.Background(), name, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hosts) != want {
+			t.Errorf("hosts starting with %q = %+v, want %d of node01", name, hosts, want)
+		}
 	}
 }
 

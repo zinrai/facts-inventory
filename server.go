@@ -14,26 +14,24 @@ import (
 // larger is not a record file.
 const maxBody = 32 << 20
 
-// newHandler serves the API and the pages. No TLS, authentication or
-// authorization: a proxy in front does them, and renews certificates and
-// checks credentials better than a handler of its own would.
+// newHandler serves the API, and no pages: a page is one of its clients,
+// as is whatever hands the records to another system. No TLS,
+// authentication or authorization: a proxy in front does them, and renews
+// certificates and checks credentials better than a handler of its own
+// would.
 func newHandler(s *store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/records", func(w http.ResponseWriter, r *http.Request) {
 		postRecords(w, r, s)
 	})
+	mux.HandleFunc("GET /api/records", func(w http.ResponseWriter, r *http.Request) {
+		getRecords(w, r, s)
+	})
 	mux.HandleFunc("GET /api/hosts", func(w http.ResponseWriter, r *http.Request) {
-		hosts, err := s.hosts(r.Context())
-		if err != nil {
-			log.Printf("listing hosts: %v", err)
-			http.Error(w, "hosts could not be read", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(hosts)
+		getHosts(w, r, s)
 	})
 	mux.HandleFunc("GET /api/hosts/{machine_id}", func(w http.ResponseWriter, r *http.Request) {
-		getHostRecords(w, r, s)
+		getHost(w, r, s)
 	})
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		searchAPI(w, r, s)
@@ -41,7 +39,6 @@ func newHandler(s *store) http.Handler {
 	mux.HandleFunc("GET /api/found", func(w http.ResponseWriter, r *http.Request) {
 		foundAPI(w, r, s)
 	})
-	addPages(mux, s)
 	return mux
 }
 
@@ -62,6 +59,7 @@ func postRecords(w http.ResponseWriter, r *http.Request, s *store) {
 		http.Error(w, "records could not be stored", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintf(w, "stored %d, not newer %d\n", res.stored, res.notNewer)
 }
 
@@ -70,41 +68,60 @@ func refuse(w http.ResponseWriter, r *http.Request, status int, err error) {
 	http.Error(w, err.Error(), status)
 }
 
-func getHostRecords(w http.ResponseWriter, r *http.Request, s *store) {
-	records, err := s.hostRecords(r.Context(), r.PathValue("machine_id"))
+// getRecords answers the latest records as received, one a line:
+// GET /api/records[?producer=P][&kind=K][&machine_id=ID]. What it sends is
+// what record.schema.json describes, so a client needs no other format.
+func getRecords(w http.ResponseWriter, r *http.Request, s *store) {
+	q := r.URL.Query()
+	w.Header().Set("Content-Type", "application/jsonl")
+	err := s.writeRecords(r.Context(), w, recordFilter{q.Get("producer"), q.Get("kind"), q.Get("machine_id")})
+	if err != nil {
+		log.Printf("reading records: %v", err)
+		// Aborted, not answered with 500: lines may be sent already, and a
+		// body that only ends early would pass for every record there is.
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// getHosts answers the hosts: GET /api/hosts[?host=NAME[&match=prefix]].
+func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
+	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), r.URL.Query().Get("match") == "prefix")
+	if err != nil {
+		serverError(w, "listing hosts", err)
+		return
+	}
+	writeJSON(w, hosts)
+}
+
+// getHost answers when each record of a host was generated and received:
+// GET /api/hosts/MACHINE_ID. The records themselves are
+// /api/records?machine_id=MACHINE_ID, which cannot carry when they arrived.
+func getHost(w http.ResponseWriter, r *http.Request, s *store) {
+	machineID := r.PathValue("machine_id")
+	h, err := s.host(r.Context(), machineID)
 	if errors.Is(err, errNoHost) {
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		log.Printf("reading host %s: %v", r.PathValue("machine_id"), err)
-		http.Error(w, "records could not be read", http.StatusInternalServerError)
+		serverError(w, "reading host "+machineID, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/jsonl")
-	for _, rec := range records {
-		w.Write(rec.line)
-		w.Write([]byte("\n"))
-	}
+	writeJSON(w, h)
 }
 
-// searchAPI answers what the search page shows, for scripts:
-// GET /api/search?q=VALUE[&match=prefix].
+// searchAPI answers what the hosts that have a value have in common:
+// GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
+// hosts, for a client to follow as it is: what makes a row may change.
 func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
 		http.Error(w, "q is required", http.StatusBadRequest)
 		return
 	}
-	prefix := r.URL.Query().Get("match") == "prefix"
-	rows, truncated, err := s.search(r.Context(), q, prefix)
+	rows, truncated, err := s.search(r.Context(), q, r.URL.Query().Get("match") == "prefix")
 	if err != nil {
 		serverError(w, "searching", err)
-		return
-	}
-	hosts, err := s.searchHosts(r.Context(), q, prefix)
-	if err != nil {
-		serverError(w, "searching hosts", err)
 		return
 	}
 	type row struct {
@@ -115,32 +132,19 @@ func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		Hosts    int             `json:"hosts"`
 		Found    string          `json:"found"`
 	}
-	type host struct {
-		MachineID string `json:"machine_id"`
-		Host      string `json:"host"`
-	}
 	out := struct {
-		Hosts     []host `json:"hosts"`
-		Rows      []row  `json:"rows"`
-		Truncated bool   `json:"truncated"`
-	}{Hosts: []host{}, Rows: []row{}, Truncated: truncated}
-	for _, h := range hosts {
-		out.Hosts = append(out.Hosts, host{h.MachineID, h.Host})
-	}
+		Rows      []row `json:"rows"`
+		Truncated bool  `json:"truncated"`
+	}{Rows: []row{}, Truncated: truncated}
 	for _, f := range rows {
-		perHost := f.PerHost
-		if perHost == nil {
-			perHost = []string{}
-		}
-		found := "/api" + f.FoundURL()
-		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), perHost, f.Hosts, found})
+		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Hosts, f.FoundURL()})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(out)
+	writeJSON(w, out)
 }
 
 // foundAPI answers the hosts a search row describes, as its found URL
-// names them.
+// names them, with the row itself: a client shows it without reading the
+// URL it followed.
 func foundAPI(w http.ResponseWriter, r *http.Request, s *store) {
 	f, err := parseFoundQuery(r.URL.Query())
 	if err != nil {
@@ -152,6 +156,35 @@ func foundAPI(w http.ResponseWriter, r *http.Request, s *store) {
 		serverError(w, "reading hosts", err)
 		return
 	}
+	match := "is"
+	if f.Prefix {
+		match = "prefix"
+	}
+	writeJSON(w, struct {
+		Producer string          `json:"producer"`
+		Kind     string          `json:"kind"`
+		Object   json.RawMessage `json:"object"`
+		PerHost  []string        `json:"per_host"`
+		Q        string          `json:"q"`
+		Match    string          `json:"match"`
+		Hosts    []foundHost     `json:"hosts"`
+	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Q, match, orEmpty(hosts)})
+}
+
+// orEmpty keeps a list without items from being sent as null.
+func orEmpty[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(hosts)
+	json.NewEncoder(w).Encode(v)
+}
+
+func serverError(w http.ResponseWriter, doing string, err error) {
+	log.Printf("%s: %v", doing, err)
+	http.Error(w, doing+" failed", http.StatusInternalServerError)
 }

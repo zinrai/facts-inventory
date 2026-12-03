@@ -28,6 +28,32 @@ func TestFileWithAnInvalidLineStoresNothing(t *testing.T) {
 	}
 }
 
+func TestRecordsAreReturnedAsReceivedForTheKindAsked(t *testing.T) {
+	h, _ := mustHandler(t)
+	dmi := line(hostA, "dmi", "2026-12-01T00:00:00Z", `{"serial" : "S1"}`)
+	mustPost(t, h, dmi+line(hostA, "os", "2026-12-01T00:00:00Z", `{}`)+line(hostB, "os", "2026-12-01T00:00:00Z", `{}`))
+
+	if got := get(t, h, "/api/records?kind=dmi"); got != dmi {
+		t.Errorf("records of kind dmi = %q, want the line as sent, %q", got, dmi)
+	}
+	if got := get(t, h, "/api/records?machine_id="+hostB); strings.Count(got, "\n") != 1 || !strings.Contains(got, hostB) {
+		t.Errorf("records of %s = %q, want its one record", hostB, got)
+	}
+	if got := get(t, h, "/api/records"); strings.Count(got, "\n") != 3 {
+		t.Errorf("records = %q, want all three", got)
+	}
+}
+
+func get(t *testing.T, h http.Handler, url string) string {
+	t.Helper()
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, url, nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %q, want 200", url, resp.Code, resp.Body.String())
+	}
+	return resp.Body.String()
+}
+
 func line(machineID, kind, generatedAt, data string) string {
 	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","data":%s}`+"\n",
 		kind, machineID, generatedAt, data)

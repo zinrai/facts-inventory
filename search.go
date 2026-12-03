@@ -27,11 +27,6 @@ type searchRow struct {
 	prefix   bool
 }
 
-type namedHost struct {
-	MachineID string
-	Host      string
-}
-
 // Objects by a value of theirs, through object_values. A prefix is a range:
 // in the C collation every string that starts with $1 sorts from $1 up to
 // $1 followed by the highest code point.
@@ -113,24 +108,6 @@ func (s *store) search(ctx context.Context, q string, prefix bool) ([]searchRow,
 	return found, false, nil
 }
 
-func (s *store) searchHosts(ctx context.Context, q string, prefix bool) ([]namedHost, error) {
-	cond := `host COLLATE "C" = $1`
-	if prefix {
-		cond = `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`
-	}
-	rows, err := s.pool.Query(ctx, `
-SELECT DISTINCT machine_id, host FROM latest WHERE `+cond+`
-ORDER BY host, machine_id LIMIT $2`, q, searchLimit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (namedHost, error) {
-		var h namedHost
-		err := row.Scan(&h.MachineID, &h.Host)
-		return h, err
-	})
-}
-
 func (n node) without(keys []string) node {
 	if len(keys) == 0 {
 		return n
@@ -142,14 +119,4 @@ func (n node) without(keys []string) node {
 		}
 	}
 	return out
-}
-
-func (s *store) hostCount(ctx context.Context) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(DISTINCT machine_id) FROM latest`).Scan(&n)
-	return n, err
-}
-
-func (r searchRow) IsPerHost(column string) bool {
-	return slices.Contains(r.PerHost, column)
 }

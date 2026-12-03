@@ -28,18 +28,20 @@ func TestFoldedRowListsOnlyTheHostsThatMatched(t *testing.T) {
 	}
 }
 
-// getFound follows a search row to its hosts the way a person does, by its
+// getFound follows a search row to its hosts the way a client does, by its
 // URL: what a row is goes through the query string.
 func getFound(t *testing.T, h http.Handler, row searchRow) []foundHost {
 	t.Helper()
 	resp := httptest.NewRecorder()
-	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api"+row.FoundURL(), nil))
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, row.FoundURL(), nil))
 	if resp.Code != http.StatusOK {
 		t.Fatalf("found = %d %q", resp.Code, resp.Body.String())
 	}
-	var hosts []foundHost
-	if err := json.Unmarshal(resp.Body.Bytes(), &hosts); err != nil {
+	var found struct {
+		Hosts []foundHost `json:"hosts"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &found); err != nil {
 		t.Fatal(err)
 	}
-	return hosts
+	return found.Hosts
 }

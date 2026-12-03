@@ -64,7 +64,8 @@ func TestResentRecordIsNotedAsArrived(t *testing.T) {
 }
 
 // mustHandler serves a store in a schema of its own in the database at
-// FACTS_INVENTORY_TEST_DATABASE, dropped when the test ends.
+// FACTS_INVENTORY_TEST_DATABASE, dropped when the test ends. Every answer
+// is held to openapi.yaml.
 func mustHandler(t *testing.T) (http.Handler, *store) {
 	t.Helper()
 	ctx := context.Background()
