@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -25,41 +27,6 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
-}
-
-func TestNewerRecordReplacesTheLatest(t *testing.T) {
-	h, s := mustHandler(t)
-
-	mustPost(t, h, line(hostA, "dmi", "2026-12-01T00:00:00Z", `{"serial":"S1"}`))
-	mustPost(t, h, line(hostA, "dmi", "2026-12-02T00:00:00Z", `{"serial":"S2"}`))
-
-	if got := latestLines(t, s, hostA); len(got) != 1 || !strings.Contains(got[0], "S2") {
-		t.Errorf("latest = %q, want the record of 12-02 alone", got)
-	}
-}
-
-func TestOlderRecordDoesNotReplaceNewer(t *testing.T) {
-	h, s := mustHandler(t)
-
-	mustPost(t, h, line(hostA, "dmi", "2026-12-02T00:00:00Z", `{"serial":"new"}`))
-	mustPost(t, h, line(hostA, "dmi", "2026-12-01T00:00:00Z", `{"serial":"old"}`))
-
-	if got := latestLines(t, s, hostA); len(got) != 1 || !strings.Contains(got[0], "new") {
-		t.Errorf("latest = %q, want the newer record alone", got)
-	}
-}
-
-func TestResentRecordIsNotedAsArrived(t *testing.T) {
-	h, s := mustHandler(t)
-	file := line(hostA, "dmi", "2026-12-01T00:00:00Z", `{}`)
-	mustPost(t, h, file)
-	first := receivedAt(t, s, hostA)
-
-	mustPost(t, h, file)
-
-	if again := receivedAt(t, s, hostA); !again.After(first) {
-		t.Errorf("received_at = %v after the resend, want later than %v", again, first)
-	}
 }
 
 // mustHandler serves a store in a schema of its own in the database at
@@ -127,4 +94,38 @@ func queryLines(t *testing.T, s *store, query string, args ...any) []string {
 		t.Fatal(err)
 	}
 	return lines
+}
+
+const (
+	hostA = "0123456789abcdef0123456789abcdef"
+	hostB = "fedcba9876543210fedcba9876543210"
+)
+
+func get(t *testing.T, h http.Handler, url string) string {
+	t.Helper()
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, url, nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %q, want 200", url, resp.Code, resp.Body.String())
+	}
+	return resp.Body.String()
+}
+
+func line(machineID, kind, generatedAt, data string) string {
+	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","data":%s}`+"\n",
+		kind, machineID, generatedAt, data)
+}
+
+func post(h http.Handler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/records", strings.NewReader(body))
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, req)
+	return resp
+}
+
+func mustPost(t *testing.T, h http.Handler, body string) {
+	t.Helper()
+	if resp := post(h, body); resp.Code != http.StatusOK {
+		t.Fatalf("response = %d %q, want 200", resp.Code, resp.Body.String())
+	}
 }

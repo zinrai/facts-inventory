@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -135,4 +138,45 @@ func (n node) without(keys []string) node {
 		}
 	}
 	return out
+}
+
+// searchAPI answers what the hosts that have a value have in common:
+// GET /api/search?q=VALUE[&match=prefix|contains]. A row's found is the URL of its
+// hosts, for a client to follow as it is: what makes a row may change.
+func searchAPI(w http.ResponseWriter, r *http.Request, s *store) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		http.Error(w, "q is required", http.StatusBadRequest)
+		return
+	}
+	m, err := parseMatch(r.URL.Query().Get("match"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := checkPart(q, m); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	rows, truncated, err := s.search(r.Context(), q, m)
+	if err != nil {
+		serverError(w, "searching", err)
+		return
+	}
+	type row struct {
+		Producer string          `json:"producer"`
+		Kind     string          `json:"kind"`
+		Object   json.RawMessage `json:"object"`
+		PerHost  []string        `json:"per_host"`
+		Hosts    int             `json:"hosts"`
+		Found    string          `json:"found"`
+	}
+	out := struct {
+		Rows      []row `json:"rows"`
+		Truncated bool  `json:"truncated"`
+	}{Rows: []row{}, Truncated: truncated}
+	for _, f := range rows {
+		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Hosts, f.FoundURL()})
+	}
+	writeJSON(w, out)
 }

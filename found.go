@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -113,4 +114,29 @@ func parseFoundQuery(v url.Values) (foundQuery, error) {
 		f.PerHost = strings.Split(v.Get("per_host"), ",")
 	}
 	return f, nil
+}
+
+// foundAPI answers the hosts a search row describes, as its found URL
+// names them, with the row itself: a client shows it without reading the
+// URL it followed.
+func foundAPI(w http.ResponseWriter, r *http.Request, s *store) {
+	f, err := parseFoundQuery(r.URL.Query())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	hosts, err := s.foundHosts(r.Context(), f)
+	if err != nil {
+		serverError(w, "reading hosts", err)
+		return
+	}
+	writeJSON(w, struct {
+		Producer string          `json:"producer"`
+		Kind     string          `json:"kind"`
+		Object   json.RawMessage `json:"object"`
+		PerHost  []string        `json:"per_host"`
+		Q        string          `json:"q"`
+		Match    string          `json:"match"`
+		Hosts    []foundHost     `json:"hosts"`
+	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Q, string(f.Match), orEmpty(hosts)})
 }
