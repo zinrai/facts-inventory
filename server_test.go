@@ -72,3 +72,14 @@ func mustPost(t *testing.T, h http.Handler, body string) {
 		t.Fatalf("response = %d %q, want 200", resp.Code, resp.Body.String())
 	}
 }
+
+func TestAnOrderThatIsNotKnownIsRefused(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/hosts?order=size", nil))
+
+	if resp.Code != http.StatusBadRequest {
+		t.Errorf("GET /api/hosts?order=size = %d, want 400: an order is not a column to sort by", resp.Code)
+	}
+}

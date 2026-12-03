@@ -94,13 +94,30 @@ func TestHostsAreFoundByName(t *testing.T) {
 	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
 
 	for name, want := range map[string]int{"node": 1, "ode": 0, "": 1} {
-		hosts, err := s.hosts(context.Background(), name, true)
+		hosts, err := s.hosts(context.Background(), name, true, "host")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(hosts) != want {
 			t.Errorf("hosts starting with %q = %+v, want %d of node01", name, hosts, want)
 		}
+	}
+}
+
+func TestHostsWithARecordNoLongerGeneratedComeFirst(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "os", "2026-12-02T00:00:00Z", `{}`))
+	mustPost(t, h, line(hostB, "os", "2026-12-02T00:00:00Z", `{}`))
+	mustPost(t, h, line(hostB, "dpkg", "2026-11-01T00:00:00Z", `{}`))
+
+	hosts, err := s.hosts(context.Background(), "", false, "oldest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(hosts) != 2 || hosts[0].MachineID != hostB || hosts[0].OldestRecord.Kind != "dpkg" ||
+		!hosts[0].OldestRecord.GeneratedAt.Before(hosts[0].LastGeneratedAt) {
+		t.Errorf("hosts = %+v, want the host whose dpkg record is a month old first, with that record as its oldest", hosts)
 	}
 }
 

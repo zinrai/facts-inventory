@@ -83,9 +83,18 @@ func getRecords(w http.ResponseWriter, r *http.Request, s *store) {
 	}
 }
 
-// getHosts answers the hosts: GET /api/hosts[?host=NAME[&match=prefix]].
+// getHosts answers the hosts:
+// GET /api/hosts[?host=NAME[&match=prefix]][&order=host|oldest].
 func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
-	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), r.URL.Query().Get("match") == "prefix")
+	order := r.URL.Query().Get("order")
+	if order == "" {
+		order = "host"
+	}
+	if hostOrders[order] == "" {
+		http.Error(w, "order is host or oldest", http.StatusBadRequest)
+		return
+	}
+	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), r.URL.Query().Get("match") == "prefix", order)
 	if err != nil {
 		serverError(w, "listing hosts", err)
 		return

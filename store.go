@@ -27,11 +27,12 @@ type addResult struct {
 }
 
 type hostSummary struct {
-	MachineID       string    `json:"machine_id"`
-	Host            string    `json:"host"`
-	LastGeneratedAt time.Time `json:"last_generated_at"`
-	LastReceivedAt  time.Time `json:"last_received_at"`
-	Records         int       `json:"records"`
+	MachineID       string     `json:"machine_id"`
+	Host            string     `json:"host"`
+	LastGeneratedAt time.Time  `json:"last_generated_at"`
+	LastReceivedAt  time.Time  `json:"last_received_at"`
+	Records         int        `json:"records"`
+	OldestRecord    recordTime `json:"oldest_record"`
 }
 
 var errNoHost = errors.New("no such host")
@@ -210,16 +211,22 @@ WHERE NOT EXISTS (SELECT 1 FROM host_objects h
 	return n, rows.Err()
 }
 
-// hostsSQL summarizes the hosts, by host name. A host's name is the one in
-// its newest record. Both times are given, not a verdict on them: a host
-// that sends no more is old in both, a broken producer whose old file is
-// still sent only in the first, and why is for a person to find out.
+// hostsSQL summarizes the hosts. A host's name is the one in its newest
+// record. Times are given, not a verdict on them: a host that sends no
+// more is old in what it last sent, a broken producer whose old file is
+// still sent only in its oldest record, and why is for a person to find
+// out.
 const hostsSQL = `
-SELECT machine_id, host, last_generated_at, last_received_at, records FROM (
+SELECT machine_id, host, last_generated_at, last_received_at, records,
+       oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at FROM (
     SELECT machine_id, (array_agg(host ORDER BY generated_at DESC))[1] AS host,
-           max(generated_at) AS last_generated_at, max(received_at) AS last_received_at, count(*) AS records
+           max(generated_at) AS last_generated_at, max(received_at) AS last_received_at, count(*) AS records,
+           (array_agg(producer ORDER BY generated_at, producer, kind))[1] AS oldest_producer,
+           (array_agg(kind ORDER BY generated_at, producer, kind))[1] AS oldest_kind,
+           min(generated_at) AS oldest_generated_at,
+           (array_agg(received_at ORDER BY generated_at, producer, kind))[1] AS oldest_received_at
     FROM latest GROUP BY machine_id
-) h WHERE %s ORDER BY host, machine_id`
+) h WHERE %s ORDER BY %s`
 
 // Hosts by name. C collation, as the search's values have: a prefix is the
 // range from $1 up to $1 followed by the highest code point.
@@ -229,9 +236,17 @@ const (
 	hostStartsWith = `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`
 )
 
+// hostOrders are the orders the hosts can be asked in, by the name a
+// client gives. An order is a question, not a column to sort by: oldest
+// asks which hosts have a record that is no longer generated.
+var hostOrders = map[string]string{
+	"host":   `host, machine_id`,
+	"oldest": `oldest_generated_at, host, machine_id`,
+}
+
 // hosts returns every host, or with a name those named so, or whose name
-// starts with it.
-func (s *store) hosts(ctx context.Context, name string, prefix bool) ([]hostSummary, error) {
+// starts with it, in one of hostOrders.
+func (s *store) hosts(ctx context.Context, name string, prefix bool, order string) ([]hostSummary, error) {
 	byName := anyHost
 	if name != "" {
 		byName = hostIs
@@ -239,15 +254,18 @@ func (s *store) hosts(ctx context.Context, name string, prefix bool) ([]hostSumm
 	if name != "" && prefix {
 		byName = hostStartsWith
 	}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName), name)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, hostOrders[order]), name)
 	if err != nil {
 		return nil, err
 	}
 	hosts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (hostSummary, error) {
 		var h hostSummary
-		err := row.Scan(&h.MachineID, &h.Host, &h.LastGeneratedAt, &h.LastReceivedAt, &h.Records)
+		o := &h.OldestRecord
+		err := row.Scan(&h.MachineID, &h.Host, &h.LastGeneratedAt, &h.LastReceivedAt, &h.Records,
+			&o.Producer, &o.Kind, &o.GeneratedAt, &o.ReceivedAt)
 		// UTC, not the zone of the session: the records' times are in UTC.
 		h.LastGeneratedAt, h.LastReceivedAt = h.LastGeneratedAt.UTC(), h.LastReceivedAt.UTC()
+		o.GeneratedAt, o.ReceivedAt = o.GeneratedAt.UTC(), o.ReceivedAt.UTC()
 		return h, err
 	})
 	return orEmpty(hosts), err

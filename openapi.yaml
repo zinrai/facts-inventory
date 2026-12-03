@@ -71,7 +71,7 @@ paths:
                 $ref: record.schema.json
   /api/hosts:
     get:
-      summary: The hosts, by name.
+      summary: The hosts.
       parameters:
         - name: host
           in: query
@@ -83,6 +83,16 @@ paths:
           description: With prefix, the hosts whose name starts with host.
           schema:
             $ref: "#/components/schemas/Match"
+        - name: order
+          in: query
+          description: >-
+            host: by name. oldest: by when the oldest_record of each was
+            generated, the oldest first, so the hosts with a record that is
+            no longer generated come first.
+          schema:
+            type: string
+            enum: [host, oldest]
+            default: host
       responses:
         "200":
           description: The hosts.
@@ -92,6 +102,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Host"
+        "400":
+          $ref: "#/components/responses/Refused"
         "500":
           $ref: "#/components/responses/Failed"
   /api/hosts/{machine_id}:
@@ -190,7 +202,7 @@ components:
       pattern: "^[0-9a-f]{32}$"
     Host:
       type: object
-      required: [machine_id, host, last_generated_at, last_received_at, records]
+      required: [machine_id, host, last_generated_at, last_received_at, records, oldest_record]
       properties:
         machine_id:
           $ref: "#/components/schemas/MachineID"
@@ -208,6 +220,12 @@ components:
         records:
           description: How many records of it are kept, one per producer and kind.
           type: integer
+        oldest_record:
+          description: >-
+            The record of it generated longest ago. Long ago while
+            last_received_at is not, a producer of the host no longer
+            generates it.
+          $ref: "#/components/schemas/RecordTime"
     HostRecords:
       type: object
       required: [machine_id, host, records]
@@ -219,20 +237,22 @@ components:
         records:
           type: array
           items:
-            type: object
-            required: [producer, kind, generated_at, received_at]
-            properties:
-              producer:
-                type: string
-              kind:
-                type: string
-              generated_at:
-                type: string
-                format: date-time
-              received_at:
-                description: When the record last arrived, a resend included.
-                type: string
-                format: date-time
+            $ref: "#/components/schemas/RecordTime"
+    RecordTime:
+      type: object
+      required: [producer, kind, generated_at, received_at]
+      properties:
+        producer:
+          type: string
+        kind:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        received_at:
+          description: When the record last arrived, a resend included.
+          type: string
+          format: date-time
     Search:
       type: object
       required: [rows, truncated]

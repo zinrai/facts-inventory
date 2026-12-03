@@ -98,9 +98,12 @@ connection is closed without the end of the body.
 
 ### Hosts
 
-`GET /api/hosts[?host=NAME[&match=prefix]]` answers the hosts as JSON, by
-name, each with when it last sent. With `host`, only the hosts of that
-name, or with `match=prefix` those whose name starts with it.
+`GET /api/hosts[?host=NAME[&match=prefix]][&order=oldest]` answers the hosts
+as JSON, by name, each with when it last sent and its `oldest_record`, the
+one generated longest ago. With `host`, only the hosts of that name, or
+with `match=prefix` those whose name starts with it. With `order=oldest`,
+the hosts with the oldest `oldest_record` come first: those that send no
+more, and those with a producer that no longer generates its record.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
 generated and received, which the records themselves cannot tell. `404`
