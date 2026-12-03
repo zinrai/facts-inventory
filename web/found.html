@@ -1,0 +1,35 @@
+{{template "top" .}}
+<main>
+  <header class="page">
+    <p class="muted">{{.Kind}} from {{.Producer}}</p>
+    <h1>{{len .Hosts}} {{if eq (len .Hosts) 1}}host has{{else}}hosts have{{end}} this</h1>
+    <p class="muted">found by a value {{if .Prefix}}starting with{{else}}equal to{{end}} <a href="/?q={{.Q}}{{if .Prefix}}&amp;match=prefix{{end}}"><code>{{.Q}}</code></a></p>
+  </header>
+  {{template "value" .Object}}
+  {{- if .PerHost}}
+  <p class="muted">Each host has its own {{range $i, $k := .PerHost}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}, listed with the hosts.</p>
+  {{- end}}
+
+  <section>
+    <h2>Hosts</h2>
+    <p class="actions">
+      <button type="button" data-copy="names">Copy host names</button>
+      <a href="{{.TextURL}}">Host names as text</a>
+      <a href="{{.CSVURL}}">CSV</a>
+    </p>
+    <textarea id="names" class="offscreen" readonly tabindex="-1" aria-hidden="true">{{.Names}}</textarea>
+    <div class="list">
+      <p class="list-bar"><span class="muted"><span class="count">{{len .Hosts}}</span> of {{len .Hosts}}</span> <input class="list-filter" type="search" placeholder="Filter" aria-label="Filter hosts"></p>
+      <div class="scroll"><table class="rows sortable">
+        <thead><tr><th data-sort="text">Host</th>{{range .PerHost}}<th data-sort="text">{{.}}</th>{{end}}<th data-sort="text">Generated</th><th data-sort="text">Received</th><th data-sort="text">Machine ID</th></tr></thead>
+        <tbody>
+        {{- $keys := .PerHost}}
+        {{- range $h := .Hosts}}
+          <tr><td><a href="/hosts/{{$h.MachineID}}">{{$h.Host}}</a></td>{{range $keys}}<td>{{index $h.Own .}}</td>{{end}}<td data-value="{{iso $h.GeneratedAt}}">{{template "when" $h.GeneratedAt}}</td><td data-value="{{iso $h.ReceivedAt}}">{{template "when" $h.ReceivedAt}}</td><td><code>{{$h.MachineID}}</code></td></tr>
+        {{- end}}
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+{{template "bottom" .}}

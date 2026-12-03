@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// record.schema.json is a verbatim copy of hostfacts', the form every
+// producer prints.
+//
+//go:embed record.schema.json
+var recordSchemaJSON []byte
+
+const recordSchemaURL = "https://github.com/zinrai/hostfacts/blob/main/record.schema.json"
+
+var recordSchema = compileRecordSchema()
+
+func compileRecordSchema() *jsonschema.Schema {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(recordSchemaJSON))
+	if err != nil {
+		panic(err)
+	}
+	c := jsonschema.NewCompiler()
+	// Formats asserted, not only annotated: generated_at orders the records
+	// of a host, and one that is not a time could not be ordered.
+	c.AssertFormat()
+	// Named by where hostfacts publishes it, not by a file name: a name
+	// without a scheme is resolved against the working directory, and that
+	// path would appear in every error sent to a host.
+	if err := c.AddResource(recordSchemaURL, doc); err != nil {
+		panic(err)
+	}
+	return c.MustCompile(recordSchemaURL)
+}
+
+type record struct {
+	Kind            string          `json:"kind"`
+	KindVersion     int             `json:"kind_version"`
+	Host            string          `json:"host"`
+	MachineID       string          `json:"machine_id"`
+	GeneratedAt     string          `json:"generated_at"`
+	Producer        string          `json:"producer"`
+	ProducerVersion string          `json:"producer_version"`
+	Data            json.RawMessage `json:"data"`
+
+	// At is generated_at as a time, which orders the records of a host.
+	At time.Time `json:"-"`
+	// line is the record as received; it is what is stored, never a
+	// re-encoding.
+	line []byte
+}
+
+// parseRecords checks every line before returning any: a file with one bad
+// line is rejected whole, so that a host is never stored half updated.
+func parseRecords(body []byte) ([]record, error) {
+	body = bytes.TrimSuffix(body, []byte("\n"))
+	if len(body) == 0 {
+		return nil, errors.New("no record")
+	}
+	var records []record
+	for i, line := range bytes.Split(body, []byte("\n")) {
+		r, err := parseRecord(line)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", i+1, err)
+		}
+		records = append(records, r)
+	}
+	return records, nil
+}
+
+func parseRecord(line []byte) (record, error) {
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(line))
+	if err != nil {
+		return record{}, err
+	}
+	if err := recordSchema.Validate(instance); err != nil {
+		return record{}, err
+	}
+	var r record
+	if err := json.Unmarshal(line, &r); err != nil {
+		return record{}, err
+	}
+	r.At, err = time.Parse(time.RFC3339, r.GeneratedAt)
+	if err != nil {
+		return record{}, err
+	}
+	r.line = bytes.Clone(line)
+	return r, nil
+}

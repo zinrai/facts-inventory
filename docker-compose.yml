@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: facts
+      POSTGRES_PASSWORD: facts
+      POSTGRES_DB: facts
+    ports:
+      - 127.0.0.1:5432:5432
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "facts"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  facts-inventory:
+    build: .
+    command: ["-listen", "0.0.0.0:8080", "-database", "postgres://facts@postgres/facts"]
+    environment:
+      PGPASSWORD: facts
+    ports:
+      - 127.0.0.1:8080:8080
+    depends_on:
+      postgres:
+        condition: service_healthy

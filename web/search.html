@@ -1,0 +1,57 @@
+{{template "top" .}}
+<main>
+  <form class="search" action="/" method="get" role="search">
+    <input name="q" type="search" value="{{.Q}}" placeholder="openssl, a serial, a BIOS version" aria-label="Value to search for" required{{if not .Searched}} autofocus{{end}}>
+    <select name="match" aria-label="How to match">
+      <option value="is">is</option>
+      <option value="prefix"{{if .Prefix}} selected{{end}}>starts with</option>
+    </select>
+    <button>Search</button>
+  </form>
+  <p class="muted">Searches the names of the {{.HostCount}} hosts and every value they sent, of every producer and kind. Hosts that sent the same thing are counted on one row.</p>
+
+  {{- if .Searched}}
+  {{- if and (not .Groups) (not .Hosts)}}
+  <p class="empty">No host has a value or a name {{if .Prefix}}starting with{{else}}equal to{{end}} <code>{{.Q}}</code>.{{if not .Prefix}} <a href="/?q={{.Q}}&amp;match=prefix">Search for what starts with it</a>.{{end}}</p>
+  {{- end}}
+  {{- if .Truncated}}
+  <p class="note">Only the first 500 rows are shown. Narrow the search.</p>
+  {{- end}}
+  {{- if .Hosts}}
+  <section class="group">
+    <h2>Hosts <span class="muted">by name &middot; {{len .Hosts}}</span></h2>
+    <p class="names">{{range $i, $h := .Hosts}}{{if $i}} {{end}}<a href="/hosts/{{$h.MachineID}}">{{$h.Host}}</a>{{end}}</p>
+  </section>
+  {{- end}}
+  {{- range .Groups}}
+  <section class="group">
+    <h2>{{.Kind}} <span class="muted">from {{.Producer}} &middot; {{len .Rows}} {{if eq (len .Rows) 1}}row{{else}}rows{{end}}</span></h2>
+    <div class="scroll"><table class="rows sortable">
+      {{- $cols := .Columns}}
+      <thead><tr><th class="num" data-sort="num">Hosts</th>{{range $cols}}<th data-sort="text">{{.}}</th>{{end}}</tr></thead>
+      <tbody>
+      {{- range $r := .Rows}}
+        <tr><td class="num"><a href="{{$r.FoundURL}}">{{$r.Hosts}}</a></td>
+        {{- range $c := $cols}}
+          {{- if $r.IsPerHost $c}}<td class="muted">each host its own</td>
+          {{- else}}{{$v := $r.Object.Get $c}}<td{{if $.Marked $v}} class="hit"{{end}}>{{template "value" $v}}</td>{{end}}
+        {{- end}}</tr>
+      {{- end}}
+      </tbody>
+    </table></div>
+  </section>
+  {{- end}}
+  {{- else}}
+  <section class="hints">
+    <h2>Examples</h2>
+    <ul>
+      <li><a href="/?q=openssl">openssl</a> &mdash; a package, by its name or its source package</li>
+      <li><a href="/?q=linux-image-&amp;match=prefix">linux-image-</a>, starts with &mdash; every kernel package</li>
+      <li><a href="/?q=PowerEdge%20R650">PowerEdge R650</a> &mdash; a server model; each host's serial is on the next page</li>
+      <li><a href="/?q=radius&amp;match=prefix">radius</a>, starts with &mdash; hosts by name</li>
+      <li>a serial, a BIOS version, a disk model or firmware, a MAC address</li>
+    </ul>
+  </section>
+  {{- end}}
+</main>
+{{template "bottom" .}}

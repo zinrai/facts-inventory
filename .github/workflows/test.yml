@@ -1,0 +1,44 @@
+name: Test
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: facts
+          POSTGRES_PASSWORD: facts
+          POSTGRES_DB: facts
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U facts"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      FACTS_INVENTORY_TEST_DATABASE: postgres://facts:facts@localhost:5432/facts?sslmode=disable
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test -v -race ./...
+
+      - name: Build
+        run: go build .

@@ -1,0 +1,48 @@
+{{define "top" -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - facts-inventory</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="/">facts-inventory</a>
+  <a href="/"{{if eq .Nav "search"}} aria-current="page"{{end}}>Search</a>
+  <a href="/hosts"{{if eq .Nav "hosts"}} aria-current="page"{{end}}>Hosts</a>
+</nav>
+{{- end}}
+
+{{define "bottom" -}}
+<script src="/static/app.js"></script>
+</body>
+</html>
+{{- end}}
+
+{{/* A time as "3 hours ago", with the exact time on hover. */}}
+{{define "when"}}<time datetime="{{iso .}}" title="{{iso .}}">{{since .}}</time>{{end}}
+
+{{/* Any value of a record's data, shown from its shape alone. */}}
+{{define "value" -}}
+{{- if .IsMissing}}
+{{- else if .IsScalar}}{{.Text}}
+{{- else if .IsTable}}{{template "list" .}}
+{{- else if .IsArray}}{{if .Items}}{{range $i, $item := .Items}}{{if $i}}, {{end}}{{template "value" $item}}{{end}}{{else}}<span class="muted">none</span>{{end}}
+{{- else if and .IsObject (not .Members)}}<span class="muted">none</span>
+{{- else if .IsObject}}<table class="kv">{{range .Members}}<tr><th>{{.Key}}</th><td>{{template "value" .Value}}</td></tr>{{end}}</table>
+{{- end -}}
+{{- end}}
+
+{{/* A list of objects: one row each, a column for every key. */}}
+{{define "list" -}}
+<div class="list">
+  <p class="list-bar muted">{{len .Items}} {{if eq (len .Items) 1}}row{{else}}rows{{end}}</p>
+  <div class="scroll"><table class="rows sortable">
+    {{- $cols := .Columns}}
+    <thead><tr>{{range $cols}}<th data-sort="text">{{.}}</th>{{end}}</tr></thead>
+    <tbody>{{range $row := .Items}}<tr>{{range $c := $cols}}<td>{{template "value" ($row.Get $c)}}</td>{{end}}</tr>{{end}}</tbody>
+  </table></div>
+</div>
+{{- end}}

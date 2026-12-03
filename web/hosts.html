@@ -1,0 +1,19 @@
+{{template "top" .}}
+<main>
+  <header class="page"><h1>Hosts</h1></header>
+  <p class="muted">Sort by received to find hosts that send no more; generated long before received points at a producer.</p>
+  <div class="list">
+    <p class="list-bar"><span class="muted"><span class="count">{{len .Hosts}}</span> of {{len .Hosts}}</span> <input class="list-filter" type="search" placeholder="Filter by host or machine ID" aria-label="Filter hosts"></p>
+    <div class="scroll"><table class="rows sortable">
+      <thead><tr><th data-sort="text">Host</th><th data-sort="text">Machine ID</th><th data-sort="text">Last generated</th><th data-sort="text">Last received</th><th class="num" data-sort="num">Records</th></tr></thead>
+      <tbody>
+      {{- range .Hosts}}
+        <tr><td><a href="/hosts/{{.MachineID}}">{{.Host}}</a></td><td><code>{{.MachineID}}</code></td><td data-value="{{iso .LastGeneratedAt}}">{{template "when" .LastGeneratedAt}}</td><td data-value="{{iso .LastReceivedAt}}">{{template "when" .LastReceivedAt}}</td><td class="num">{{.Records}}</td></tr>
+      {{- else}}
+        <tr><td colspan="5" class="muted">No host has sent records yet.</td></tr>
+      {{- end}}
+      </tbody>
+    </table></div>
+  </div>
+</main>
+{{template "bottom" .}}

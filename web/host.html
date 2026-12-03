@@ -1,0 +1,22 @@
+{{template "top" .}}
+<main>
+  <header class="page">
+    <h1>{{.Host}}</h1>
+    <p class="muted"><code>{{.MachineID}}</code> &middot; <a href="/api/hosts/{{.MachineID}}">records as JSON Lines</a></p>
+  </header>
+  <table class="rows toc">
+    <thead><tr><th>Kind</th><th>Producer</th><th>Generated</th><th>Received</th></tr></thead>
+    <tbody>
+    {{- range .Records}}
+      <tr><td><a href="#{{.Producer}}.{{.Kind}}">{{.Kind}}</a></td><td>{{.Producer}} {{.ProducerVersion}}</td><td>{{template "when" .At}}</td><td>{{template "when" .ReceivedAt}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+  {{- range .Records}}
+  <section class="record" id="{{.Producer}}.{{.Kind}}">
+    <h2>{{.Kind}} <span class="muted">from {{.Producer}} &middot; kind version {{.KindVersion}}</span></h2>
+    {{template "value" .Data}}
+  </section>
+  {{- end}}
+</main>
+{{template "bottom" .}}
