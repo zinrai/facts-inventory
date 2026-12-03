@@ -1,0 +1,315 @@
+openapi: 3.2.0
+info:
+  title: facts-inventory
+  summary: Receive the records of hosts, give them out and search them.
+  description: |-
+    What is added is added beside what is there: a path, a parameter and a
+    property keep their meaning. A client ignores the properties it does
+    not know.
+
+    A status other than 200 comes with a text for a person, not for a
+    client to read.
+  license:
+    name: MIT
+    identifier: MIT
+  version: "1"
+paths:
+  /api/records:
+    post:
+      summary: Store the records of a host.
+      description: |-
+        Every line is checked, and the request stored in one transaction.
+        A record is stored only when its generated_at is after the stored
+        one of its machine_id, producer and kind; a resend, or an older
+        record, changes nothing but when the record last arrived. Sending
+        the same lines again is safe.
+      requestBody:
+        required: true
+        description: One record a line, each as record.schema.json describes, up to 32 MiB.
+        content:
+          application/jsonl:
+            itemSchema:
+              $ref: record.schema.json
+      responses:
+        "200":
+          description: "Stored. The text counts the lines: stored N, not newer M."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "413":
+          $ref: "#/components/responses/Refused"
+        "422":
+          $ref: "#/components/responses/Refused"
+        "500":
+          $ref: "#/components/responses/Failed"
+    get:
+      summary: The latest records, as received.
+      description: |-
+        Each parameter narrows the records; without any, every record of
+        every host is sent. A response cut short by a failure ends without
+        the end of its body.
+      parameters:
+        - name: producer
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: machine_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One record a line, each as its host sent it and as record.schema.json describes, by machine_id, producer and kind.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: record.schema.json
+  /api/hosts:
+    get:
+      summary: The hosts, by name.
+      parameters:
+        - name: host
+          in: query
+          description: Only the hosts of this name.
+          schema:
+            type: string
+        - name: match
+          in: query
+          description: With prefix, the hosts whose name starts with host.
+          schema:
+            $ref: "#/components/schemas/Match"
+      responses:
+        "200":
+          description: The hosts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Host"
+        "500":
+          $ref: "#/components/responses/Failed"
+  /api/hosts/{machine_id}:
+    get:
+      summary: When each record of a host was generated and received.
+      description: The records themselves, which cannot tell when they arrived, are /api/records?machine_id=.
+      parameters:
+        - name: machine_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The host.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostRecords"
+        "404":
+          description: No record of the host is kept.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/Failed"
+  /api/search:
+    get:
+      summary: What the hosts that have a value have in common.
+      description: |-
+        Looks through every string value the hosts sent, of every producer
+        and kind.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: The value.
+          schema:
+            type: string
+            minLength: 1
+        - name: match
+          in: query
+          description: With prefix, the values that start with q.
+          schema:
+            $ref: "#/components/schemas/Match"
+      responses:
+        "200":
+          description: The rows, by producer and kind, the most hosts first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Search"
+        "400":
+          $ref: "#/components/responses/Refused"
+        "500":
+          $ref: "#/components/responses/Failed"
+  /api/found:
+    get:
+      summary: The hosts of a search row.
+      description: |-
+        Requested by the found of a search row, as it is: what its query is
+        made of may change.
+      responses:
+        "200":
+          description: The row, with its hosts by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Found"
+        "400":
+          $ref: "#/components/responses/Refused"
+        "500":
+          $ref: "#/components/responses/Failed"
+components:
+  responses:
+    Refused:
+      description: The request is not one to answer; the text tells why.
+      content:
+        text/plain:
+          schema:
+            type: string
+    Failed:
+      description: Reading or storing failed, and nothing was stored.
+      content:
+        text/plain:
+          schema:
+            type: string
+  schemas:
+    Match:
+      type: string
+      enum: [is, prefix]
+      default: is
+    MachineID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    Host:
+      type: object
+      required: [machine_id, host, last_generated_at, last_received_at, records]
+      properties:
+        machine_id:
+          $ref: "#/components/schemas/MachineID"
+        host:
+          description: The name in the newest record of the host.
+          type: string
+        last_generated_at:
+          description: When the newest of its records was generated.
+          type: string
+          format: date-time
+        last_received_at:
+          description: When a record of it last arrived, a resend included.
+          type: string
+          format: date-time
+        records:
+          description: How many records of it are kept, one per producer and kind.
+          type: integer
+    HostRecords:
+      type: object
+      required: [machine_id, host, records]
+      properties:
+        machine_id:
+          $ref: "#/components/schemas/MachineID"
+        host:
+          type: string
+        records:
+          type: array
+          items:
+            type: object
+            required: [producer, kind, generated_at, received_at]
+            properties:
+              producer:
+                type: string
+              kind:
+                type: string
+              generated_at:
+                type: string
+                format: date-time
+              received_at:
+                description: When the record last arrived, a resend included.
+                type: string
+                format: date-time
+    Search:
+      type: object
+      required: [rows, truncated]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Row"
+        truncated:
+          description: There were more rows than the 500 sent.
+          type: boolean
+    Row:
+      description: |-
+        An object the hosts sent, such as one package at one version;
+        identical objects are counted once. When many hosts each have an
+        object of their own that differs in a few properties, as servers of
+        one model differ in their serial, they are counted on one row.
+        Which properties those are is found from the values and may change.
+      type: object
+      required: [producer, kind, object, per_host, hosts, found]
+      properties:
+        producer:
+          type: string
+        kind:
+          type: string
+        object:
+          description: The object, without the properties of per_host, in the order its producer wrote.
+          type: object
+        per_host:
+          description: The properties every host has its own value of.
+          type: array
+          items:
+            type: string
+        hosts:
+          description: How many hosts have it.
+          type: integer
+        found:
+          description: The URL of the row's hosts, to follow as it is.
+          type: string
+    Found:
+      type: object
+      required: [producer, kind, object, per_host, q, match, hosts]
+      properties:
+        producer:
+          type: string
+        kind:
+          type: string
+        object:
+          type: object
+        per_host:
+          type: array
+          items:
+            type: string
+        q:
+          description: The value searched for.
+          type: string
+        match:
+          $ref: "#/components/schemas/Match"
+        hosts:
+          type: array
+          items:
+            type: object
+            required: [machine_id, host, generated_at, received_at]
+            properties:
+              machine_id:
+                $ref: "#/components/schemas/MachineID"
+              host:
+                type: string
+              generated_at:
+                description: When the record that holds the object was generated.
+                type: string
+                format: date-time
+              received_at:
+                type: string
+                format: date-time
+              own:
+                description: The host's values of the per_host properties.
+                type: object
+                additionalProperties:
+                  type: string

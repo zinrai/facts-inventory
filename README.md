@@ -75,6 +75,10 @@ bad line from holding back the others. A body may be up to 32 MiB.
 
 ## Reading
 
+[openapi.yaml](openapi.yaml) describes every request and response, for a
+client to be written or generated from; the tests hold every answer to it.
+What follows is what to ask for what.
+
 What is added to these requests and responses is added beside what is
 there: a path, a parameter and a property keep their meaning. A client
 ignores the properties it does not know.

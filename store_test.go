@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -66,7 +65,7 @@ func TestResentRecordIsNotedAsArrived(t *testing.T) {
 // mustHandler serves a store in a schema of its own in the database at
 // FACTS_INVENTORY_TEST_DATABASE, dropped when the test ends. Every answer
 // is held to openapi.yaml.
-func mustHandler(t *testing.T) (http.Handler, *store) {
+func mustHandler(t *testing.T) (described, *store) {
 	t.Helper()
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, database)
@@ -100,7 +99,7 @@ func mustHandler(t *testing.T) (http.Handler, *store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.close)
-	return newHandler(s), s
+	return described{t: t, h: newHandler(s), asked: map[string]bool{}}, s
 }
 
 func latestLines(t *testing.T, s *store, machineID string) []string {
