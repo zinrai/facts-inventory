@@ -19,9 +19,13 @@ func TestResendShowsInWhenTheHostLastSent(t *testing.T) {
 	}
 }
 
+// The second request about a host waits for the first from its start,
+// before the first has stored anything: what it stores and counts is then
+// on top of what the first did.
 func TestRecordsOfAHostArrivingTogetherAreAllSummarized(t *testing.T) {
 	h, s := mustHandler(t)
 	ctx := context.Background()
+	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
 	dmi, err := parseRecords([]byte(line(hostA, "dmi", "2026-12-01T00:00:00Z", `{}`)))
 	if err != nil {
 		t.Fatal(err)
@@ -31,13 +35,16 @@ func TestRecordsOfAHostArrivingTogetherAreAllSummarized(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Rollback(ctx)
-	if _, err := addRecords(ctx, first, dmi); err != nil {
+	if _, err := lockHosts(ctx, first, dmi); err != nil {
 		t.Fatal(err)
 	}
 
 	second := make(chan int, 1)
-	go func() { second <- post(h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`)).Code }()
-	mustWaitForLock(t, s, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+	go func() { second <- post(h, line(hostA, "cpu", "2026-12-01T00:00:00Z", `{}`)).Code }()
+	mustWaitForLock(t, s)
+	if _, err := addRecords(ctx, first, dmi); err != nil {
+		t.Fatal(err)
+	}
 	if err := first.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -45,20 +52,7 @@ func TestRecordsOfAHostArrivingTogetherAreAllSummarized(t *testing.T) {
 	if code := <-second; code != 200 {
 		t.Fatalf("the request that arrived second = %d, want 200", code)
 	}
-	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 1 || hosts[0].Records != 2 {
-		t.Errorf("hosts = %+v, want the host with the records of both requests", hosts)
-	}
-}
-
-func TestHostsStoredBeforeTheirSummaryAreSummarizedOnStart(t *testing.T) {
-	config := mustSchema(t)
-	s := mustOpen(t, config)
-	mustPost(t, newHandler(s), line(hostA, "os", "2026-12-01T00:00:00Z", `{}`)+line(hostB, "os", "2026-12-01T00:00:00Z", `{}`))
-	mustExec(t, s, "DELETE FROM hosts")
-
-	restarted := mustOpen(t, config)
-
-	if hosts := mustHosts(t, restarted, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 2 {
-		t.Errorf("hosts after the start = %+v, want both hosts that have records", hosts)
+	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 1 || hosts[0].Records != 3 {
+		t.Errorf("hosts = %+v, want the host with the records of all three requests", hosts)
 	}
 }

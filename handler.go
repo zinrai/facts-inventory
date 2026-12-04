@@ -25,11 +25,14 @@ func newHandler(s *store) http.Handler {
 	mux.HandleFunc("GET /api/hosts/{machine_id}", func(w http.ResponseWriter, r *http.Request) {
 		getHost(w, r, s)
 	})
+	mux.HandleFunc("DELETE /api/hosts/{machine_id}", func(w http.ResponseWriter, r *http.Request) {
+		deleteHost(w, r, s)
+	})
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
-		searchAPI(w, r, s)
+		getSearch(w, r, s)
 	})
 	mux.HandleFunc("GET /api/found", func(w http.ResponseWriter, r *http.Request) {
-		foundAPI(w, r, s)
+		getFound(w, r, s)
 	})
 	return mux
 }

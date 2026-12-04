@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	_ "embed"
-	"log"
+	"errors"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,22 +35,29 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 	return s, nil
 }
 
-// prepare makes the database ready for requests: the schema, and what is
-// derived from the records stored before it could be.
+// prepare makes the database ready for requests. Nothing is made from the
+// records here: what is derived from a record is derived when it arrives,
+// so a start takes as long with a hundred thousand hosts as with none.
 func (s *store) prepare(ctx context.Context) error {
-	if err := s.applySchema(ctx); err != nil {
+	if err := s.refuseTablesOfBefore(ctx); err != nil {
 		return err
 	}
-	indexed, err := s.indexUncovered(ctx)
+	return s.applySchema(ctx)
+}
+
+// refuseTablesOfBefore stops on the tables of a facts-inventory that kept
+// the records by machine_id. No migration: the hosts send their records
+// again, and a database made again holds in a day what this one held.
+func (s *store) refuseTablesOfBefore(ctx context.Context) error {
+	var before bool
+	err := s.pool.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'latest' AND column_name = 'machine_id')`).Scan(&before)
 	if err != nil {
 		return err
 	}
-	summarized, err := s.summarizeUncovered(ctx)
-	if err != nil {
-		return err
-	}
-	if indexed > 0 || summarized > 0 {
-		log.Printf("indexed %d records for search, summarized %d hosts", indexed, summarized)
+	if before {
+		return errors.New("the database holds the tables of an earlier facts-inventory; give an empty database, and the hosts send their records again")
 	}
 	return nil
 }

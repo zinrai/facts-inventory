@@ -48,13 +48,20 @@ func TestOnlyHostsWithARecordGeneratedBeforeATimeAreAnswered(t *testing.T) {
 	}
 }
 
-func TestHostDeletedFromLatestDropsOutOfTheHosts(t *testing.T) {
+func TestDeletedHostIsGoneFromTheHostsTheRecordsAndTheSearch(t *testing.T) {
 	h, s := mustHandler(t)
-	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
+	pkg := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", pkg)+line(hostB, "dpkg", "2026-12-01T00:00:00Z", pkg))
 
-	mustExec(t, s, "DELETE FROM latest WHERE machine_id = '"+hostA+"'")
+	mustDelete(t, h, hostA)
 
-	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 0 {
-		t.Errorf("hosts = %+v, want none: the records of the only host were deleted", hosts)
+	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 1 || hosts[0].MachineID != hostB {
+		t.Errorf("hosts = %+v, want the host that was not deleted alone", hosts)
+	}
+	if lines := latestLines(t, s, hostA); len(lines) != 0 {
+		t.Errorf("records of the deleted host = %q, want none", lines)
+	}
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("search = %+v, want openssl on the one host left", rows)
 	}
 }

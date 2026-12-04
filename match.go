@@ -26,7 +26,7 @@ func parseMatch(s string) (match, error) {
 	if s == "" {
 		return matchIs, nil
 	}
-	if valuesBy[match(s)] == "" {
+	if matchBy[match(s)] == "" {
 		return "", errors.New("match is is, prefix or contains")
 	}
 	return match(s), nil

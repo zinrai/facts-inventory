@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +17,27 @@ import (
 
 type addResult struct {
 	stored, notNewer int
+}
+
+// arrival is what became of a record that arrived.
+type arrival int
+
+const (
+	// notNewer: a resend or an older record, and nothing was stored.
+	notNewer arrival = iota
+	// storedSame: stored, with what the search index is made from as it
+	// was.
+	storedSame
+	// storedChanged: stored, and to be made searchable again.
+	storedChanged
+)
+
+func (res *addResult) count(a arrival) {
+	if a == notNewer {
+		res.notNewer++
+		return
+	}
+	res.stored++
 }
 
 // add stores the records of one request in one transaction: a host is never
@@ -28,36 +52,108 @@ func (s *store) add(ctx context.Context, records []record) (addResult, error) {
 	return res, err
 }
 
+// addRecords stores the records, then makes those that changed searchable,
+// all of them at once: what a request locks, it locks in one order for
+// the whole request, not record by record.
 func addRecords(ctx context.Context, tx pgx.Tx, records []record) (addResult, error) {
 	var res addResult
-	ids := machineIDs(records)
-	if err := lockHosts(ctx, tx, ids); err != nil {
+	hosts, err := lockHosts(ctx, tx, records)
+	if err != nil {
 		return res, err
 	}
+	var changed []indexing
 	for _, r := range records {
-		replaced, err := addRecord(ctx, tx, r)
+		a, err := addRecord(ctx, tx, hosts[r.MachineID], r)
 		if err != nil {
 			return addResult{}, err
 		}
-		if replaced {
-			res.stored++
-		} else {
-			res.notNewer++
+		res.count(a)
+		if a == storedChanged {
+			changed = append(changed, indexing{host: hosts[r.MachineID], record: r})
 		}
 	}
-	return res, summarizeHosts(ctx, tx, ids)
+	if err := indexRecords(ctx, tx, changed); err != nil {
+		return addResult{}, err
+	}
+	return res, summarizeHosts(ctx, tx, hosts)
+}
+
+type hostIDs map[string]int64
+
+func (ids hostIDs) all() []int64 {
+	all := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		all = append(all, id)
+	}
+	return all
+}
+
+// firstRecords are the records by which the hosts of a request are first
+// known, one per machine_id, in the order of machine_id: every request
+// then locks hosts in one order, and two never wait for each other.
+func firstRecords(records []record) []record {
+	first := slices.Clone(records)
+	slices.SortStableFunc(first, func(a, b record) int { return cmp.Compare(a.MachineID, b.MachineID) })
+	return slices.CompactFunc(first, func(a, b record) bool { return a.MachineID == b.MachineID })
+}
+
+// insertHosts makes the rows of the hosts not known yet. What a row tells
+// of its host is the record's own until summarizeHosts, in the same
+// transaction, tells it from all the host's records.
+const insertHosts = `
+INSERT INTO hosts (machine_id, host, last_generated_at, last_received_at, records,
+                   oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at)
+SELECT m, h, at, now(), 0, p, k, at, now()
+FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::text[], $5::text[]) AS r(m, h, at, p, k)
+ON CONFLICT (machine_id) DO NOTHING`
+
+// lockHosts makes the requests about a host take turns, until the
+// transaction ends, and returns the numbers of the hosts. Without it two
+// requests that arrive together, as the files of two producers do, each
+// summarize the host and count its objects without the other's record.
+// Again when a host is missing: it was deleted while this request waited
+// for its row, and is a new host now.
+func lockHosts(ctx context.Context, tx pgx.Tx, records []record) (hostIDs, error) {
+	var machineIDs, names, producers, kinds []string
+	var ats []time.Time
+	for _, r := range firstRecords(records) {
+		machineIDs, names = append(machineIDs, r.MachineID), append(names, r.Host)
+		producers, kinds, ats = append(producers, r.Producer), append(kinds, r.Kind), append(ats, r.At)
+	}
+	for {
+		if _, err := tx.Exec(ctx, insertHosts, machineIDs, names, ats, producers, kinds); err != nil {
+			return nil, err
+		}
+		ids, err := lockedHosts(ctx, tx, machineIDs)
+		if err != nil || len(ids) == len(machineIDs) {
+			return ids, err
+		}
+	}
+}
+
+func lockedHosts(ctx context.Context, tx pgx.Tx, machineIDs []string) (hostIDs, error) {
+	rows, err := tx.Query(ctx, `SELECT machine_id, id FROM hosts WHERE machine_id = ANY($1) ORDER BY machine_id FOR UPDATE`, machineIDs)
+	if err != nil {
+		return nil, err
+	}
+	ids := hostIDs{}
+	var machineID string
+	var id int64
+	_, err = pgx.ForEachRow(rows, []any{&machineID, &id}, func() error {
+		ids[machineID] = id
+		return nil
+	})
+	return ids, err
 }
 
 // upsertLatest replaces a record only with a newer one: a record whose
 // generated_at is not after the stored one's is a resend or an older file.
-// In the statement, not checked before it: two requests about a producer
-// and kind never seen before find no row to compare with.
 const upsertLatest = `
-INSERT INTO latest AS l (machine_id, producer, kind, host, generated_at, received_at, line, data)
-VALUES ($1, $2, $3, $4, $5, now(), $6, $7::jsonb)
-ON CONFLICT (machine_id, producer, kind) DO UPDATE
+INSERT INTO latest AS l (host_id, producer, kind, host, generated_at, received_at, line, index_md5)
+VALUES ($1, $2, $3, $4, $5, now(), $6, md5($7::jsonb::text || $8))
+ON CONFLICT (host_id, producer, kind) DO UPDATE
 SET host = EXCLUDED.host, generated_at = EXCLUDED.generated_at, received_at = EXCLUDED.received_at,
-    line = EXCLUDED.line, data = EXCLUDED.data
+    line = EXCLUDED.line, index_md5 = EXCLUDED.index_md5
 WHERE l.generated_at < EXCLUDED.generated_at`
 
 // noteArrival records that the stored record arrived again. A resend
@@ -66,35 +162,41 @@ WHERE l.generated_at < EXCLUDED.generated_at`
 // generated long ago but received now, not as a host that sends no more.
 const noteArrival = `
 UPDATE latest SET received_at = now()
-WHERE machine_id = $1 AND producer = $2 AND kind = $3 AND generated_at = $4`
+WHERE host_id = $1 AND producer = $2 AND kind = $3 AND generated_at = $4`
 
-// addRecord reports whether the record was stored. The search index is
-// rebuilt only when data changed: hosts resend unchanged facts every day.
-func addRecord(ctx context.Context, tx pgx.Tx, r record) (bool, error) {
+// addRecord stores a record that is newer than the stored one. The search
+// index is made again only when what it is made from changed, the data or
+// what the record names per host: hosts resend unchanged facts every day.
+// The hash is of the data as jsonb writes it, so that a producer that only
+// spaces its output otherwise changes nothing.
+func addRecord(ctx context.Context, tx pgx.Tx, hostID int64, r record) (arrival, error) {
 	// Microseconds, as PostgreSQL keeps them: a finer generated_at would
 	// otherwise look newer than itself once stored.
 	at := r.At.Truncate(time.Microsecond)
+	perHost, err := json.Marshal(r.perHost())
+	if err != nil {
+		return notNewer, err
+	}
 	var prevAt time.Time
-	var sameData bool
-	err := tx.QueryRow(ctx,
-		`SELECT generated_at, data = $4::jsonb FROM latest WHERE machine_id = $1 AND producer = $2 AND kind = $3 FOR UPDATE`,
-		r.MachineID, r.Producer, r.Kind, string(r.Data)).Scan(&prevAt, &sameData)
+	var same bool
+	err = tx.QueryRow(ctx,
+		`SELECT generated_at, index_md5 = md5($4::jsonb::text || $5) FROM latest WHERE host_id = $1 AND producer = $2 AND kind = $3`,
+		hostID, r.Producer, r.Kind, string(r.Data), string(perHost)).Scan(&prevAt, &same)
 	known := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, err
+		return notNewer, err
 	}
 	if known && !at.After(prevAt) {
-		_, err := tx.Exec(ctx, noteArrival, r.MachineID, r.Producer, r.Kind, at)
-		return false, err
+		_, err := tx.Exec(ctx, noteArrival, hostID, r.Producer, r.Kind, at)
+		return notNewer, err
 	}
-	tag, err := tx.Exec(ctx, upsertLatest, r.MachineID, r.Producer, r.Kind, r.Host, at, string(r.line), string(r.Data))
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err
+	if _, err := tx.Exec(ctx, upsertLatest, hostID, r.Producer, r.Kind, r.Host, at, string(r.line), string(r.Data), string(perHost)); err != nil {
+		return notNewer, err
 	}
-	if known && sameData {
-		return true, nil
+	if known && same {
+		return storedSame, nil
 	}
-	return true, indexRecord(ctx, tx, r)
+	return storedChanged, nil
 }
 
 // maxBody bounds a POST. hostfacts-dpkg writes about 100 KB; a body far

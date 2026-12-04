@@ -70,6 +70,8 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, url, nil))
 	}
 	post(h, "not a record\n")
+	mustDelete(t, h, hostA)
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/api/hosts/"+hostA, nil))
 
 	for _, operation := range operations(specification) {
 		if !h.asked[operation] {

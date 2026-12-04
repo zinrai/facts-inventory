@@ -63,11 +63,19 @@ lines separated by a newline. A request holds as many lines as the client
 likes; sending the file of one producer per request keeps one producer's
 bad line from holding back the others. A body may be up to 32 MiB.
 
+A record may name, in `per_host`, the properties in its `data` whose
+values every host has of its own, as hostfacts names `serial` and `uuid`
+for dmi. facts-inventory then keeps what the hosts have in common once,
+and each host's own values with the host: the servers of one model are one
+row of a search, not a row each. It takes the names as its producer gives
+them, and knows no kind.
+
 - `200`: every line was checked and the request stored, in one transaction.
   A record is stored only when its `generated_at` is after the stored one of
-  its `machine_id`, `producer` and `kind`; a resend, or an older record,
-  changes nothing but when the record last arrived. The body counts the
-  lines: `stored N, not newer M`. Sending the same lines again is safe.
+  its `machine_id`, `producer` and `kind`. A resend changes nothing but
+  when the record last arrived, and an older record nothing at all. The
+  body counts the lines: `stored N, not newer M`. Sending the same lines
+  again is safe.
 - `422`: a line does not conform, and nothing was stored. The body names the
   line and what is wrong with it.
 - `413`: the body is larger than 32 MiB.
@@ -116,6 +124,10 @@ the kind of record it reads, as `?producer=hostfacts&kind=os`.
 generated and received, which the records themselves cannot tell. `404`
 when no record of the host is kept.
 
+`DELETE /api/hosts/MACHINE_ID` deletes a host that is gone, with its
+records and its part in every search: `204`, or `404` when no record of it
+is kept. A host that still sends is there again with its next records.
+
 ### Search
 
 `GET /api/search?q=VALUE[&match=prefix|contains]` is for the question that
@@ -127,22 +139,28 @@ with it (`linux-image-` finds every kernel package) or containing it
 upper case apart from lower.
 
 What starts with `q` is found through an index. What contains it is
-looked for in every value, which took about a second for the values of
-100000 hosts. For either, `q` has at least 3 characters, or the answer is
-`400`: fewer are in the values of nearly every object.
+looked for in every value. For either, `q` has at least 3 characters, or
+the answer is `400`: fewer are in the values of nearly every object.
 
 The answer has `rows`, by producer and kind. Each row is an `object` the
 hosts sent, such as one package at one version, with how many `hosts` have
-it; identical objects are counted once. When many hosts each have an
-object of their own that differs in a few properties, as servers of one
-model differ in their serial, they are counted on one row: `per_host` names
-those properties, and `object` is without them. Which properties those are
-is found from the values and may change; take them from the answer.
-`truncated` tells that there were more than 500 rows.
+it; identical objects are counted once. The `object` is without the
+properties its record names in `per_host`, which the row lists: servers of
+one model, which differ in their serial, are counted on one row. A value a
+host has of its own is searched too: a serial finds its host, and the
+start of an address the hosts of a network; `hosts` then counts the hosts
+whose own value matched. `truncated` tells that there were more than 500
+rows.
 
 A row's `found` is the URL of its hosts. Follow it as it is; what it is
 made of may change. `GET /api/found?...` answers the row again, with its
-`hosts`, each with its `own` values of the `per_host` properties.
+`hosts` by name, each with its `own` values of the `per_host` properties:
+all of them, which is what hands the hosts to another tool.
+
+A producer that names no `per_host` where hosts have values of their own
+gets a row for each host. Its records are found all the same; a search
+for what such hosts have in common, as their model, answers a row a host
+and stops at 500.
 
 facts-inventory does not know what a kind's data means. It finds objects
 by their values, so a new producer is searchable as soon as it sends.
@@ -154,32 +172,39 @@ guess why: the host may be out of service, stopped, reinstalled with another
 gives the facts a person decides from: when each record was generated and
 when it last arrived. A record that keeps arriving but was generated long
 ago points at a producer, one that stopped arriving at the host or what
-sends its records. Delete the records of a host that is gone with
-`DELETE FROM latest WHERE machine_id = '...'`; it drops out of every search
-and of the hosts.
+sends its records. Delete a host that is gone with
+`DELETE /api/hosts/MACHINE_ID`, not with SQL: the tables count on each
+other.
 
 ## Data
 
 facts-inventory creates its tables on start, if they are missing; see
-[schema.sql](schema.sql).
+[schema.sql](schema.sql). It makes nothing else on start: what is derived
+from a record is derived when it arrives.
 
-- `latest`: the newest record of each `machine_id`, `producer` and `kind`:
-  what every host runs now, not what it ran before. `line` is the record as
-  the host sent it; `data` is its `data` as `jsonb`, and can be rebuilt from
-  `line`.
-- `hosts`: what `GET /api/hosts` answers of each host, kept as its records
-  arrive, so that the answer does not take longer the more records a host
-  has. Derived from `latest` alone.
-- `objects`, `host_objects` and `object_values`: the search index. Every
-  distinct object in `data` that has a value of its own, once, which hosts
-  have it, and its string values. They are rebuilt for a record when its
-  data changes, and derived from `latest` alone.
+- `hosts`: a row per `machine_id`, with what `GET /api/hosts` answers of
+  the host. Everything else kept of a host hangs from its row.
+- `latest`: the newest record of each host, `producer` and `kind`: what
+  every host runs now, not what it ran before. `line` is the record as the
+  host sent it.
+- `objects`, `host_objects`, `object_values` and `own_values`: the search
+  index. Every distinct object in the records that has a value of its own,
+  once, without its `per_host` properties; how many hosts have it; which
+  host has which, with the host's own values; and the string values a
+  search finds them by. It is made again for a record when its data or
+  its `per_host` changes, and only then: hosts resend unchanged facts
+  every day.
 
 Every request is stored in one transaction: a request that fails stores
-nothing, and the host sends it again on its next run.
+nothing, and the host sends it again on its next run. The requests about
+one host take turns.
 
 `jsonb` cannot hold `\u0000`; a record with it in `data` is not stored, and
 the request fails with 500.
+
+A database that holds the tables of an earlier facts-inventory is refused
+on start. Give an empty one: the hosts send their records again, and it
+holds in a day what the other held.
 
 ## Development
 
@@ -208,7 +233,7 @@ host's files:
 ```bash
 $ out=$(mktemp -d)
 $ for g in examples/*/; do facts-fixture -template $g -out $out/$(basename $g) -names $g/names.txt \
-    -seed example -unique serial,uuid,mac_address,permanent_mac_address,wwid \
+    -seed example -unique serial,uuid,asset_tag,mac_address,permanent_mac_address,wwid \
     -addresses 10.0.0.0/8,2001:db8::/32 -at "$(date -u +%FT%TZ)"; done
 $ printf '%s\n' $out/*/*/*.jsonl | xargs -P 8 -I {} curl -sSf -o /dev/null --data-binary @{} http://127.0.0.1:8080/api/records
 ```

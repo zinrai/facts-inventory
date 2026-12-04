@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"time"
@@ -23,16 +24,15 @@ type hostSummary struct {
 
 var errNoHost = errors.New("no such host")
 
-// hostsSQL reads the summaries kept in hosts. Times are given, not a
+// hostsSQL reads what hosts tells of each host. Times are given, not a
 // verdict on them: a host that sends no more is old in what it last sent,
 // a broken producer whose old file is still sent only in its oldest
-// record, and why is for a person to find out. A row whose host has no
-// record left is one deleted from latest.
+// record, and why is for a person to find out.
 const hostsSQL = `
 SELECT machine_id, host, last_generated_at, last_received_at, records,
        oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at
-FROM hosts h
-WHERE %s AND %s AND EXISTS (SELECT 1 FROM latest l WHERE l.machine_id = h.machine_id)
+FROM hosts
+WHERE %s AND %s
 ORDER BY %s`
 
 // Hosts by name, compared as the search compares values; of any name
@@ -111,8 +111,9 @@ type recordTime struct {
 func (s *store) host(ctx context.Context, machineID string) (hostDetail, error) {
 	h := hostDetail{MachineID: machineID}
 	rows, err := s.pool.Query(ctx, `
-SELECT producer, kind, generated_at, received_at, first_value(host) OVER (ORDER BY generated_at DESC)
-FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
+SELECT l.producer, l.kind, l.generated_at, l.received_at, s.host
+FROM hosts s JOIN latest l ON l.host_id = s.id
+WHERE s.machine_id = $1 ORDER BY l.producer, l.kind`, machineID)
 	if err != nil {
 		return h, err
 	}
@@ -126,6 +127,33 @@ FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
 		return h, errNoHost
 	}
 	return h, err
+}
+
+// removeHost deletes a host with everything kept of it. Here, not by SQL
+// typed against the tables: the count of every object it had goes down
+// with it, in the transaction that deletes it.
+func (s *store) removeHost(ctx context.Context, machineID string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(ctx, `SELECT id FROM hosts WHERE machine_id = $1 FOR UPDATE`, machineID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoHost
+		}
+		if err != nil {
+			return err
+		}
+		had, err := queryIDs(ctx, tx, `SELECT object_id FROM host_objects WHERE host_id = $1`, id)
+		if err != nil {
+			return err
+		}
+		var moved counts
+		moved.add(had, -1)
+		if err := countHosts(ctx, tx, moved); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM hosts WHERE id = $1`, id)
+		return err
+	})
 }
 
 // getHosts answers the hosts:
@@ -179,4 +207,21 @@ func getHost(w http.ResponseWriter, r *http.Request, s *store) {
 		return
 	}
 	writeJSON(w, h)
+}
+
+// deleteHost deletes a host that is gone: DELETE /api/hosts/MACHINE_ID.
+// A host that still sends is there again with its next records.
+func deleteHost(w http.ResponseWriter, r *http.Request, s *store) {
+	machineID := r.PathValue("machine_id")
+	err := s.removeHost(r.Context(), machineID)
+	if errors.Is(err, errNoHost) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, "deleting host "+machineID, err)
+		return
+	}
+	log.Printf("%s: deleted host %s", r.RemoteAddr, machineID)
+	w.WriteHeader(http.StatusNoContent)
 }

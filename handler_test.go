@@ -69,6 +69,9 @@ func mustSchema(t *testing.T) *pgxpool.Config {
 		t.Fatal(err)
 	}
 	config.ConnConfig.RuntimeParams["search_path"] = schema
+	// The schema's name, to tell this test's connections from whatever
+	// else uses the database.
+	config.ConnConfig.RuntimeParams["application_name"] = schema
 	return config
 }
 
@@ -82,13 +85,16 @@ func mustOpen(t *testing.T, config *pgxpool.Config) *store {
 	return s
 }
 
-// mustWaitForLock returns once a transaction waits for a lock of the kind
-// that query counts.
-func mustWaitForLock(t *testing.T, s *store, query string) {
+// mustWaitForLock returns once a connection of this test waits for a
+// lock.
+func mustWaitForLock(t *testing.T, s *store) {
 	t.Helper()
 	for range 100 {
 		var waiting int
-		if err := s.pool.QueryRow(context.Background(), query).Scan(&waiting); err != nil {
+		err := s.pool.QueryRow(context.Background(), `
+SELECT count(*) FROM pg_stat_activity
+WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'`).Scan(&waiting)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if waiting > 0 {
@@ -96,7 +102,7 @@ func mustWaitForLock(t *testing.T, s *store, query string) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("no transaction came to wait for the lock")
+	t.Fatal("no request came to wait for a lock")
 }
 
 func mustHosts(t *testing.T, s *store, asked hostsAsked) []hostSummary {
@@ -108,22 +114,27 @@ func mustHosts(t *testing.T, s *store, asked hostsAsked) []hostSummary {
 	return hosts
 }
 
-func mustExec(t *testing.T, s *store, query string) {
+// mustDelete deletes a host the way a client does.
+func mustDelete(t *testing.T, h http.Handler, machineID string) {
 	t.Helper()
-	if _, err := s.pool.Exec(context.Background(), query); err != nil {
-		t.Fatal(err)
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodDelete, "/api/hosts/"+machineID, nil))
+	if resp.Code != http.StatusNoContent {
+		t.Fatalf("DELETE of %s = %d %q, want 204", machineID, resp.Code, resp.Body.String())
 	}
 }
 
 func latestLines(t *testing.T, s *store, machineID string) []string {
 	t.Helper()
-	return queryLines(t, s, "SELECT line FROM latest WHERE machine_id = $1 ORDER BY producer, kind", machineID)
+	return queryLines(t, s, `SELECT l.line FROM latest l JOIN hosts h ON h.id = l.host_id WHERE h.machine_id = $1 ORDER BY l.producer, l.kind`, machineID)
 }
 
 func receivedAt(t *testing.T, s *store, machineID string) time.Time {
 	t.Helper()
 	var at time.Time
-	if err := s.pool.QueryRow(context.Background(), "SELECT received_at FROM latest WHERE machine_id = $1", machineID).Scan(&at); err != nil {
+	err := s.pool.QueryRow(context.Background(),
+		`SELECT l.received_at FROM latest l JOIN hosts h ON h.id = l.host_id WHERE h.machine_id = $1`, machineID).Scan(&at)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return at
@@ -160,6 +171,13 @@ func get(t *testing.T, h http.Handler, url string) string {
 func line(machineID, kind, generatedAt, data string) string {
 	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","data":%s}`+"\n",
 		kind, machineID, generatedAt, data)
+}
+
+// lineOf is a line of a host by the number n, whose producer names the
+// properties every host has its own of.
+func lineOf(n int, kind, perHost, data string) string {
+	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node%02d","machine_id":"%032x","generated_at":"2026-12-01T00:00:00Z","producer":"hostfacts","producer_version":"0.1.0","per_host":%s,"data":%s}`+"\n",
+		kind, n, n, perHost, data)
 }
 
 func post(h http.Handler, body string) *httptest.ResponseRecorder {

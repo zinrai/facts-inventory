@@ -20,9 +20,9 @@ paths:
       description: |-
         Every line is checked, and the request stored in one transaction.
         A record is stored only when its generated_at is after the stored
-        one of its machine_id, producer and kind; a resend, or an older
-        record, changes nothing but when the record last arrived. Sending
-        the same lines again is safe.
+        one of its machine_id, producer and kind. A resend changes nothing
+        but when the record last arrived, and an older record nothing at
+        all. Sending the same lines again is safe.
       requestBody:
         required: true
         description: One record a line, each as record.schema.json describes, up to 32 MiB.
@@ -128,6 +128,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HostRecords"
+        "404":
+          description: No record of the host is kept.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/Failed"
+    delete:
+      summary: Delete a host that is gone, with everything kept of it.
+      description: |-
+        Its records, and its part in every search. A host that still sends
+        is there again with its next records.
+      parameters:
+        - name: machine_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
         "404":
           description: No record of the host is kept.
           content:
@@ -273,11 +295,11 @@ components:
           type: boolean
     Row:
       description: |-
-        An object the hosts sent, such as one package at one version;
-        identical objects are counted once. When many hosts each have an
-        object of their own that differs in a few properties, as servers of
-        one model differ in their serial, they are counted on one row.
-        Which properties those are is found from the values and may change.
+        An object the hosts sent, with how many hosts have it. It is
+        without the properties its record names in per_host, which every
+        host has its own value of: servers of one model, which differ in
+        their serial, are one row. When only such a value matched, hosts
+        counts the hosts whose own value did.
       type: object
       required: [producer, kind, object, per_host, hosts, found]
       properties:
@@ -322,21 +344,14 @@ components:
           type: array
           items:
             type: object
-            required: [machine_id, host, generated_at, received_at]
+            required: [machine_id, host]
             properties:
               machine_id:
                 $ref: "#/components/schemas/MachineID"
               host:
                 type: string
-              generated_at:
-                description: When the record that holds the object was generated.
-                type: string
-                format: date-time
-              received_at:
-                type: string
-                format: date-time
               own:
-                description: The host's values of the per_host properties.
+                description: The host's values of the per_host properties, side by side when it has several such objects.
                 type: object
                 additionalProperties:
                   type: string

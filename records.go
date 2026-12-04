@@ -25,9 +25,9 @@ func (f recordFilter) named() bool {
 // row: every record of thousands of hosts does not fit in memory.
 func (s *store) writeRecords(ctx context.Context, w io.Writer, f recordFilter) error {
 	rows, err := s.pool.Query(ctx, `
-SELECT line FROM latest
-WHERE ($1 = '' OR producer = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR machine_id = $3)
-ORDER BY machine_id, producer, kind`, f.producer, f.kind, f.machineID)
+SELECT l.line FROM latest l JOIN hosts s ON s.id = l.host_id
+WHERE ($1 = '' OR l.producer = $1) AND ($2 = '' OR l.kind = $2) AND ($3 = '' OR s.machine_id = $3)
+ORDER BY s.machine_id, l.producer, l.kind`, f.producer, f.kind, f.machineID)
 	if err != nil {
 		return err
 	}

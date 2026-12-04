@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -92,18 +94,7 @@ func decodeArray(dec *json.Decoder) (node, error) {
 	return n, err
 }
 
-func (n node) IsObject() bool  { return n.kind == objectNode }
-func (n node) IsMissing() bool { return n.kind == missingNode }
-func (n node) Text() string    { return n.scalar }
-
-func (n node) Get(key string) node {
-	for _, m := range n.members {
-		if m.Key == key {
-			return m.Value
-		}
-	}
-	return node{}
-}
+func (n node) IsObject() bool { return n.kind == objectNode }
 
 // JSON keeps the producer's order of members, which jsonb would not.
 func (n node) JSON() string {
@@ -160,24 +151,39 @@ func quoteJSON(s string) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-// searchableObjects returns, once each, the objects in n that have at least
-// one value of their own: a package, a disk, a BIOS. An object that only
-// holds other objects or lists, such as the whole data of dpkg, is left
-// out: it would be as large as the record and match whatever it contains.
-func searchableObjects(n node) []string {
-	var found []string
-	seen := map[string]bool{}
-	n.walk(func(o node) {
-		if !o.hasScalar() {
-			return
+func (n node) sortedMembers() []member {
+	return slices.SortedFunc(slices.Values(n.members), func(a, b member) int { return cmp.Compare(a.Key, b.Key) })
+}
+
+func (n node) keys() []string {
+	var keys []string
+	for _, m := range n.members {
+		keys = append(keys, m.Key)
+	}
+	return keys
+}
+
+// texts are the string values of an object, a list's items included: what
+// a search finds it by.
+func (n node) texts() []string {
+	var texts []string
+	for _, m := range n.members {
+		texts = append(texts, m.Value.strings()...)
+	}
+	return texts
+}
+
+func (n node) strings() []string {
+	if n.kind == scalarNode && n.isText {
+		return []string{n.scalar}
+	}
+	var texts []string
+	for _, item := range n.items {
+		if item.kind == scalarNode && item.isText {
+			texts = append(texts, item.scalar)
 		}
-		text := o.JSON()
-		if !seen[text] {
-			seen[text] = true
-			found = append(found, text)
-		}
-	})
-	return found
+	}
+	return texts
 }
 
 func (n node) walk(f func(node)) {
