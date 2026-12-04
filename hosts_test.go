@@ -13,7 +13,7 @@ func TestHostsAreFoundByName(t *testing.T) {
 		name string
 		m    match
 		want int
-	}{{"node01", matchIs, 1}, {"node", matchIs, 0}, {"node", matchPrefix, 1}, {"ode", matchPrefix, 0}, {"ode", matchContains, 1}, {"", matchIs, 1}} {
+	}{{"node01", matchIs, 1}, {"node", matchIs, 0}, {"node", matchPrefix, 1}, {"ode", matchPrefix, 0}, {"ode", matchContains, 1}} {
 		hosts := mustHosts(t, s, hostsAsked{name: tc.name, match: tc.m})
 		if len(hosts) != tc.want {
 			t.Errorf("hosts whose name %s %q = %+v, want %d of node01", tc.m, tc.name, hosts, tc.want)
@@ -54,7 +54,7 @@ func TestHostDeletedFromLatestDropsOutOfTheHosts(t *testing.T) {
 
 	mustExec(t, s, "DELETE FROM latest WHERE machine_id = '"+hostA+"'")
 
-	if hosts := mustHosts(t, s, hostsAsked{}); len(hosts) != 0 {
+	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 0 {
 		t.Errorf("hosts = %+v, want none: the records of the only host were deleted", hosts)
 	}
 }

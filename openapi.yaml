@@ -46,9 +46,10 @@ paths:
     get:
       summary: The latest records, as received.
       description: |-
-        Each parameter narrows the records; without any, every record of
-        every host is sent. A response cut short by a failure ends without
-        the end of its body.
+        The records of one host, with machine_id, or of one kind of one
+        producer, with producer and kind; one of the two is required, and
+        each parameter narrows the records. A response cut short by a
+        failure ends without the end of its body.
       parameters:
         - name: producer
           in: query
@@ -69,9 +70,12 @@ paths:
             application/jsonl:
               itemSchema:
                 $ref: record.schema.json
+        "400":
+          $ref: "#/components/responses/Refused"
   /api/hosts:
     get:
-      summary: The hosts.
+      summary: The hosts of a name, or those with a record generated before a time.
+      description: One of host and oldest_before is required.
       parameters:
         - name: host
           in: query

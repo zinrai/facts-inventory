@@ -35,7 +35,8 @@ FROM hosts h
 WHERE %s AND %s AND EXISTS (SELECT 1 FROM latest l WHERE l.machine_id = h.machine_id)
 ORDER BY %s`
 
-// Hosts by name, compared as the search compares values.
+// Hosts by name, compared as the search compares values; of any name
+// when only a time is given.
 const anyHost = `$1 = ''`
 
 var hostsBy = map[match]string{
@@ -44,7 +45,7 @@ var hostsBy = map[match]string{
 	matchContains: `host LIKE ` + likeContaining,
 }
 
-// Hosts by when their oldest record was generated: every host by name,
+// Hosts by when their oldest record was generated: of any age, by name,
 // or those with a record generated before a time, the oldest first. Those
 // are asked for to be looked at from the worst on, so the order comes
 // with them, not as a choice of the client's.
@@ -53,13 +54,13 @@ type hostsAged struct {
 }
 
 var (
-	everyHost   = hostsAged{`$2::timestamptz IS NULL`, `host, machine_id`}
+	ofAnyAge    = hostsAged{`$2::timestamptz IS NULL`, `host, machine_id`}
 	hostsBehind = hostsAged{`oldest_generated_at < $2`, `oldest_generated_at, host, machine_id`}
 )
 
 // hostsAsked is what a client asks of the hosts: with a name those whose
 // name matches it, with a time those whose oldest record was generated
-// before it.
+// before it. A client gives at least one.
 type hostsAsked struct {
 	name   string
 	match  match
@@ -71,7 +72,7 @@ func (s *store) hosts(ctx context.Context, asked hostsAsked) ([]hostSummary, err
 	if asked.name != "" {
 		byName = hostsBy[asked.match]
 	}
-	aged, before := everyHost, pgtype.Timestamptz{}
+	aged, before := ofAnyAge, pgtype.Timestamptz{}
 	if !asked.before.IsZero() {
 		aged, before = hostsBehind, pgtype.Timestamptz{Time: asked.before, Valid: true}
 	}
@@ -128,7 +129,7 @@ FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
 }
 
 // getHosts answers the hosts:
-// GET /api/hosts[?host=NAME[&match=prefix|contains]][&oldest_before=TIME].
+// GET /api/hosts?host=NAME[&match=prefix|contains] or ?oldest_before=TIME.
 func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
 	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
@@ -148,6 +149,11 @@ func parseHostsAsked(q url.Values) (hostsAsked, error) {
 	var err error
 	if asked.match, err = parseMatch(q.Get("match")); err != nil {
 		return asked, err
+	}
+	if asked.name == "" && q.Get("oldest_before") == "" {
+		// Every host is not given out: nothing is known that needs them
+		// all, and what asks for them means some of them.
+		return asked, errors.New("host or oldest_before is required")
 	}
 	if q.Get("oldest_before") == "" {
 		return asked, nil

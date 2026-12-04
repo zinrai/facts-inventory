@@ -9,11 +9,11 @@ func TestResendShowsInWhenTheHostLastSent(t *testing.T) {
 	h, s := mustHandler(t)
 	file := line(hostA, "dmi", "2026-12-01T00:00:00Z", `{}`)
 	mustPost(t, h, file)
-	first := mustHosts(t, s, hostsAsked{})[0]
+	first := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs})[0]
 
 	mustPost(t, h, file)
 
-	again := mustHosts(t, s, hostsAsked{})[0]
+	again := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs})[0]
 	if !again.LastReceivedAt.After(first.LastReceivedAt) || !again.OldestRecord.ReceivedAt.After(first.OldestRecord.ReceivedAt) {
 		t.Errorf("host after the resend = %+v, want received later than in %+v", again, first)
 	}
@@ -45,7 +45,7 @@ func TestRecordsOfAHostArrivingTogetherAreAllSummarized(t *testing.T) {
 	if code := <-second; code != 200 {
 		t.Fatalf("the request that arrived second = %d, want 200", code)
 	}
-	if hosts := mustHosts(t, s, hostsAsked{}); len(hosts) != 1 || hosts[0].Records != 2 {
+	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 1 || hosts[0].Records != 2 {
 		t.Errorf("hosts = %+v, want the host with the records of both requests", hosts)
 	}
 }
@@ -58,7 +58,7 @@ func TestHostsStoredBeforeTheirSummaryAreSummarizedOnStart(t *testing.T) {
 
 	restarted := mustOpen(t, config)
 
-	if hosts := mustHosts(t, restarted, hostsAsked{}); len(hosts) != 2 {
+	if hosts := mustHosts(t, restarted, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 2 {
 		t.Errorf("hosts after the start = %+v, want both hosts that have records", hosts)
 	}
 }

@@ -55,8 +55,7 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 	}
 
 	for _, url := range []string{
-		"/api/records?kind=dpkg",
-		"/api/hosts",
+		"/api/records?producer=hostfacts&kind=dpkg",
 		"/api/hosts?host=node&match=prefix",
 		"/api/hosts?oldest_before=2026-12-02T00:00:00Z",
 		"/api/hosts/" + hostA,
@@ -67,7 +66,7 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 		get(t, h, url)
 	}
 	// The refusals too: a client is told what they look like.
-	for _, url := range []string{"/api/hosts/" + strings.Repeat("0", 32), "/api/hosts?match=suffix", "/api/hosts?oldest_before=yesterday", "/api/search", "/api/search?q=a&match=suffix", "/api/found"} {
+	for _, url := range []string{"/api/records", "/api/hosts", "/api/hosts/" + strings.Repeat("0", 32), "/api/hosts?match=suffix", "/api/hosts?oldest_before=yesterday", "/api/search", "/api/search?q=a&match=suffix", "/api/found"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, url, nil))
 	}
 	post(h, "not a record\n")

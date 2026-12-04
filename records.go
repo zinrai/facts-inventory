@@ -13,6 +13,14 @@ type recordFilter struct {
 	producer, kind, machineID string
 }
 
+// named tells whether the filter names what the records are of: one host,
+// or one kind of one producer. Every record of every host is not given
+// out: nothing is known that needs them all at once, and they are
+// gigabytes.
+func (f recordFilter) named() bool {
+	return f.machineID != "" || (f.producer != "" && f.kind != "")
+}
+
 // writeRecords writes the latest records as received, one a line, row by
 // row: every record of thousands of hosts does not fit in memory.
 func (s *store) writeRecords(ctx context.Context, w io.Writer, f recordFilter) error {
@@ -37,13 +45,17 @@ ORDER BY machine_id, producer, kind`, f.producer, f.kind, f.machineID)
 }
 
 // getRecords answers the latest records as received, one a line:
-// GET /api/records[?producer=P][&kind=K][&machine_id=ID]. What it sends is
+// GET /api/records?machine_id=ID or ?producer=P&kind=K. What it sends is
 // what record.schema.json describes, so a client needs no other format.
 func getRecords(w http.ResponseWriter, r *http.Request, s *store) {
 	q := r.URL.Query()
+	f := recordFilter{q.Get("producer"), q.Get("kind"), q.Get("machine_id")}
+	if !f.named() {
+		http.Error(w, "machine_id, or producer and kind, is required", http.StatusBadRequest)
+		return
+	}
 	w.Header().Set("Content-Type", "application/jsonl")
-	err := s.writeRecords(r.Context(), w, recordFilter{q.Get("producer"), q.Get("kind"), q.Get("machine_id")})
-	if err != nil {
+	if err := s.writeRecords(r.Context(), w, f); err != nil {
 		log.Printf("reading records: %v", err)
 		// Aborted, not answered with 500: lines may be sent already, and a
 		// body that only ends early would pass for every record there is.

@@ -85,12 +85,12 @@ ignores the properties it does not know.
 
 ### Records
 
-`GET /api/records[?producer=P][&kind=K][&machine_id=ID]` answers the latest
-records as JSON Lines, each line as its host sent it, so what it sends is
-what
+`GET /api/records?machine_id=ID` answers the latest records of a host, and
+`GET /api/records?producer=P&kind=K` those of one kind of every host, as
+JSON Lines, each line as its host sent it, so what it sends is what
 [record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json)
-describes. Each parameter narrows the records; without any, every record of
-every host is sent. This is the request for what feeds another system: the
+describes. One of the two is required, and each parameter narrows the
+records. The second is the request for what feeds another system: the
 packages of every host are `?producer=hostfacts-dpkg&kind=dpkg`.
 
 A response that ends before its last line was cut short by a failure; the
@@ -98,14 +98,19 @@ connection is closed without the end of the body.
 
 ### Hosts
 
-`GET /api/hosts[?host=NAME[&match=prefix|contains]][&oldest_before=TIME]`
-answers the hosts as JSON, by name, each with when it last sent and its
-`oldest_record`, the one generated longest ago. With `host`, only the hosts
-of that name, or with `match` those whose name starts with it or contains
-it. With `oldest_before`, a time as in RFC 3339, only the hosts whose
-`oldest_record` was generated before it, the oldest first: those that send
-no more, and those with a producer that no longer generates its record.
-Ask for the hosts that are behind this way, not for every host.
+`GET /api/hosts?host=NAME[&match=prefix|contains]` answers the hosts of
+that name as JSON, by name, or with `match` those whose name starts with it
+or contains it. Each comes with when it last sent and its `oldest_record`,
+the one generated longest ago.
+
+`GET /api/hosts?oldest_before=TIME`, a time as in RFC 3339, answers the
+hosts whose `oldest_record` was generated before it, the oldest first:
+those that send no more, and those with a producer that no longer
+generates its record.
+
+One of `host` and `oldest_before` is required: the hosts are not given out
+all at once, and neither are the records. What needs every host asks for
+the kind of record it reads, as `?producer=hostfacts&kind=os`.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
 generated and received, which the records themselves cannot tell. `404`
