@@ -98,13 +98,14 @@ connection is closed without the end of the body.
 
 ### Hosts
 
-`GET /api/hosts[?host=NAME[&match=prefix|contains]][&order=oldest]` answers
-the hosts as JSON, by name, each with when it last sent and its
+`GET /api/hosts[?host=NAME[&match=prefix|contains]][&oldest_before=TIME]`
+answers the hosts as JSON, by name, each with when it last sent and its
 `oldest_record`, the one generated longest ago. With `host`, only the hosts
 of that name, or with `match` those whose name starts with it or contains
-it. With `order=oldest`,
-the hosts with the oldest `oldest_record` come first: those that send no
-more, and those with a producer that no longer generates its record.
+it. With `oldest_before`, a time as in RFC 3339, only the hosts whose
+`oldest_record` was generated before it, the oldest first: those that send
+no more, and those with a producer that no longer generates its record.
+Ask for the hosts that are behind this way, not for every host.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
 generated and received, which the records themselves cannot tell. `404`

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type hostSummary struct {
@@ -30,7 +32,7 @@ const hostsSQL = `
 SELECT machine_id, host, last_generated_at, last_received_at, records,
        oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at
 FROM hosts h
-WHERE %s AND EXISTS (SELECT 1 FROM latest l WHERE l.machine_id = h.machine_id)
+WHERE %s AND %s AND EXISTS (SELECT 1 FROM latest l WHERE l.machine_id = h.machine_id)
 ORDER BY %s`
 
 // Hosts by name, compared as the search compares values.
@@ -42,22 +44,38 @@ var hostsBy = map[match]string{
 	matchContains: `host LIKE ` + likeContaining,
 }
 
-// hostOrders are the orders the hosts can be asked in, by the name a
-// client gives. An order is a question, not a column to sort by: oldest
-// asks which hosts have a record that is no longer generated.
-var hostOrders = map[string]string{
-	"host":   `host, machine_id`,
-	"oldest": `oldest_generated_at, host, machine_id`,
+// Hosts by when their oldest record was generated: every host by name,
+// or those with a record generated before a time, the oldest first. Those
+// are asked for to be looked at from the worst on, so the order comes
+// with them, not as a choice of the client's.
+type hostsAged struct {
+	where, order string
 }
 
-// hosts returns every host, or with a name those whose name matches it,
-// in one of hostOrders.
-func (s *store) hosts(ctx context.Context, name string, m match, order string) ([]hostSummary, error) {
+var (
+	everyHost   = hostsAged{`$2::timestamptz IS NULL`, `host, machine_id`}
+	hostsBehind = hostsAged{`oldest_generated_at < $2`, `oldest_generated_at, host, machine_id`}
+)
+
+// hostsAsked is what a client asks of the hosts: with a name those whose
+// name matches it, with a time those whose oldest record was generated
+// before it.
+type hostsAsked struct {
+	name   string
+	match  match
+	before time.Time
+}
+
+func (s *store) hosts(ctx context.Context, asked hostsAsked) ([]hostSummary, error) {
 	byName := anyHost
-	if name != "" {
-		byName = hostsBy[m]
+	if asked.name != "" {
+		byName = hostsBy[asked.match]
 	}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, hostOrders[order]), name)
+	aged, before := everyHost, pgtype.Timestamptz{}
+	if !asked.before.IsZero() {
+		aged, before = hostsBehind, pgtype.Timestamptz{Time: asked.before, Valid: true}
+	}
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, aged.where, aged.order), asked.name, before)
 	if err != nil {
 		return nil, err
 	}
@@ -110,27 +128,34 @@ FROM latest WHERE machine_id = $1 ORDER BY producer, kind`, machineID)
 }
 
 // getHosts answers the hosts:
-// GET /api/hosts[?host=NAME[&match=prefix|contains]][&order=host|oldest].
+// GET /api/hosts[?host=NAME[&match=prefix|contains]][&oldest_before=TIME].
 func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
-	order := r.URL.Query().Get("order")
-	if order == "" {
-		order = "host"
-	}
-	if hostOrders[order] == "" {
-		http.Error(w, "order is host or oldest", http.StatusBadRequest)
-		return
-	}
-	m, err := parseMatch(r.URL.Query().Get("match"))
+	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	hosts, err := s.hosts(r.Context(), r.URL.Query().Get("host"), m, order)
+	hosts, err := s.hosts(r.Context(), asked)
 	if err != nil {
 		serverError(w, "listing hosts", err)
 		return
 	}
 	writeJSON(w, hosts)
+}
+
+func parseHostsAsked(q url.Values) (hostsAsked, error) {
+	asked := hostsAsked{name: q.Get("host")}
+	var err error
+	if asked.match, err = parseMatch(q.Get("match")); err != nil {
+		return asked, err
+	}
+	if q.Get("oldest_before") == "" {
+		return asked, nil
+	}
+	if asked.before, err = time.Parse(time.RFC3339, q.Get("oldest_before")); err != nil {
+		return asked, errors.New("oldest_before is a time as in RFC 3339, such as 2026-12-01T00:00:00Z")
+	}
+	return asked, nil
 }
 
 // getHost answers when each record of a host was generated and received:

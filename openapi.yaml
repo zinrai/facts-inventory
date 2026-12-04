@@ -83,16 +83,17 @@ paths:
           description: With prefix, the hosts whose name starts with host; with contains, those whose name contains it.
           schema:
             $ref: "#/components/schemas/Match"
-        - name: order
+        - name: oldest_before
           in: query
           description: >-
-            host: by name. oldest: by when the oldest_record of each was
-            generated, the oldest first, so the hosts with a record that is
-            no longer generated come first.
+            Only the hosts whose oldest_record was generated before this
+            time, the oldest first, not by name: with a time a week ago,
+            the hosts with a record that has not been generated for a week,
+            those that send no more and those with a producer that no
+            longer generates its record.
           schema:
             type: string
-            enum: [host, oldest]
-            default: host
+            format: date-time
       responses:
         "200":
           description: The hosts.

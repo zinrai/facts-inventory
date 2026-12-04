@@ -99,9 +99,9 @@ func mustWaitForLock(t *testing.T, s *store, query string) {
 	t.Fatal("no transaction came to wait for the lock")
 }
 
-func mustHosts(t *testing.T, s *store) []hostSummary {
+func mustHosts(t *testing.T, s *store, asked hostsAsked) []hostSummary {
 	t.Helper()
-	hosts, err := s.hosts(context.Background(), "", matchIs, "host")
+	hosts, err := s.hosts(context.Background(), asked)
 	if err != nil {
 		t.Fatal(err)
 	}
