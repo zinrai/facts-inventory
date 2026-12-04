@@ -30,6 +30,10 @@ func (s *store) add(ctx context.Context, records []record) (addResult, error) {
 
 func addRecords(ctx context.Context, tx pgx.Tx, records []record) (addResult, error) {
 	var res addResult
+	ids := machineIDs(records)
+	if err := lockHosts(ctx, tx, ids); err != nil {
+		return res, err
+	}
 	for _, r := range records {
 		replaced, err := addRecord(ctx, tx, r)
 		if err != nil {
@@ -41,7 +45,7 @@ func addRecords(ctx context.Context, tx pgx.Tx, records []record) (addResult, er
 			res.notNewer++
 		}
 	}
-	return res, nil
+	return res, summarizeHosts(ctx, tx, ids)
 }
 
 // upsertLatest replaces a record only with a newer one: a record whose

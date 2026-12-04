@@ -149,7 +149,8 @@ gives the facts a person decides from: when each record was generated and
 when it last arrived. A record that keeps arriving but was generated long
 ago points at a producer, one that stopped arriving at the host or what
 sends its records. Delete the records of a host that is gone with
-`DELETE FROM latest WHERE machine_id = '...'`; it drops out of every search.
+`DELETE FROM latest WHERE machine_id = '...'`; it drops out of every search
+and of the hosts.
 
 ## Data
 
@@ -160,6 +161,9 @@ facts-inventory creates its tables on start, if they are missing; see
   what every host runs now, not what it ran before. `line` is the record as
   the host sent it; `data` is its `data` as `jsonb`, and can be rebuilt from
   `line`.
+- `hosts`: what `GET /api/hosts` answers of each host, kept as its records
+  arrive, so that the answer does not take longer the more records a host
+  has. Derived from `latest` alone.
 - `objects`, `host_objects` and `object_values`: the search index. Every
   distinct object in `data` that has a value of its own, once, which hosts
   have it, and its string values. They are rebuilt for a record when its

@@ -99,6 +99,22 @@ func mustWaitForLock(t *testing.T, s *store, query string) {
 	t.Fatal("no transaction came to wait for the lock")
 }
 
+func mustHosts(t *testing.T, s *store) []hostSummary {
+	t.Helper()
+	hosts, err := s.hosts(context.Background(), "", matchIs, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hosts
+}
+
+func mustExec(t *testing.T, s *store, query string) {
+	t.Helper()
+	if _, err := s.pool.Exec(context.Background(), query); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func latestLines(t *testing.T, s *store, machineID string) []string {
 	t.Helper()
 	return queryLines(t, s, "SELECT line FROM latest WHERE machine_id = $1 ORDER BY producer, kind", machineID)

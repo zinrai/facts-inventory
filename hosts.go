@@ -21,30 +21,25 @@ type hostSummary struct {
 
 var errNoHost = errors.New("no such host")
 
-// hostsSQL summarizes the hosts. A host's name is the one in its newest
-// record. Times are given, not a verdict on them: a host that sends no
-// more is old in what it last sent, a broken producer whose old file is
-// still sent only in its oldest record, and why is for a person to find
-// out.
+// hostsSQL reads the summaries kept in hosts. Times are given, not a
+// verdict on them: a host that sends no more is old in what it last sent,
+// a broken producer whose old file is still sent only in its oldest
+// record, and why is for a person to find out. A row whose host has no
+// record left is one deleted from latest.
 const hostsSQL = `
 SELECT machine_id, host, last_generated_at, last_received_at, records,
-       oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at FROM (
-    SELECT machine_id, (array_agg(host ORDER BY generated_at DESC))[1] AS host,
-           max(generated_at) AS last_generated_at, max(received_at) AS last_received_at, count(*) AS records,
-           (array_agg(producer ORDER BY generated_at, producer, kind))[1] AS oldest_producer,
-           (array_agg(kind ORDER BY generated_at, producer, kind))[1] AS oldest_kind,
-           min(generated_at) AS oldest_generated_at,
-           (array_agg(received_at ORDER BY generated_at, producer, kind))[1] AS oldest_received_at
-    FROM latest GROUP BY machine_id
-) h WHERE %s ORDER BY %s`
+       oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at
+FROM hosts h
+WHERE %s AND EXISTS (SELECT 1 FROM latest l WHERE l.machine_id = h.machine_id)
+ORDER BY %s`
 
 // Hosts by name, compared as the search compares values.
 const anyHost = `$1 = ''`
 
 var hostsBy = map[match]string{
-	matchIs:       `host COLLATE "C" = $1`,
-	matchPrefix:   `host COLLATE "C" >= $1 AND host COLLATE "C" < $1 || chr(1114111)`,
-	matchContains: `host COLLATE "C" LIKE ` + likeContaining,
+	matchIs:       `host = $1`,
+	matchPrefix:   `host >= $1 AND host < $1 || chr(1114111)`,
+	matchContains: `host LIKE ` + likeContaining,
 }
 
 // hostOrders are the orders the hosts can be asked in, by the name a

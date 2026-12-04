@@ -28,19 +28,31 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 		return nil, err
 	}
 	s := &store{pool: pool}
-	if err := s.applySchema(ctx); err != nil {
+	if err := s.prepare(ctx); err != nil {
 		pool.Close()
 		return nil, err
-	}
-	n, err := s.indexUncovered(ctx)
-	if err != nil {
-		pool.Close()
-		return nil, err
-	}
-	if n > 0 {
-		log.Printf("indexed %d records for search", n)
 	}
 	return s, nil
+}
+
+// prepare makes the database ready for requests: the schema, and what is
+// derived from the records stored before it could be.
+func (s *store) prepare(ctx context.Context) error {
+	if err := s.applySchema(ctx); err != nil {
+		return err
+	}
+	indexed, err := s.indexUncovered(ctx)
+	if err != nil {
+		return err
+	}
+	summarized, err := s.summarizeUncovered(ctx)
+	if err != nil {
+		return err
+	}
+	if indexed > 0 || summarized > 0 {
+		log.Printf("indexed %d records for search, summarized %d hosts", indexed, summarized)
+	}
+	return nil
 }
 
 // applySchema applies the schema on every start, not through a migration

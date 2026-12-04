@@ -53,3 +53,14 @@ func TestHostsWithARecordNoLongerGeneratedComeFirst(t *testing.T) {
 		t.Errorf("hosts = %+v, want the host whose dpkg record is a month old first, with that record as its oldest", hosts)
 	}
 }
+
+func TestHostDeletedFromLatestDropsOutOfTheHosts(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
+
+	mustExec(t, s, "DELETE FROM latest WHERE machine_id = '"+hostA+"'")
+
+	if hosts := mustHosts(t, s); len(hosts) != 0 {
+		t.Errorf("hosts = %+v, want none: the records of the only host were deleted", hosts)
+	}
+}

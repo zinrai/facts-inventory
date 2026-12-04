@@ -61,5 +61,23 @@ FROM objects o, jsonb_path_query(o.obj, '$.* ? (@.type() == "string")') AS v
 WHERE NOT EXISTS (SELECT 1 FROM object_values x WHERE x.object_id = o.id)
 ON CONFLICT DO NOTHING;
 
--- Host names, for the search; C, so that a prefix is a range of it.
-CREATE INDEX IF NOT EXISTS latest_host ON latest ((host COLLATE "C"));
+-- What the list of hosts tells of each, kept as its records arrive, not
+-- summarized from latest when asked: that reads every record of every
+-- host. Derived from latest alone. host is in C, so that a prefix is a
+-- range of hosts_host. No foreign key from latest: a host deleted there
+-- keeps its row here, and the list leaves out a row without records.
+CREATE TABLE IF NOT EXISTS hosts (
+    machine_id          text PRIMARY KEY,
+    host                text COLLATE "C" NOT NULL,
+    last_generated_at   timestamptz NOT NULL,
+    last_received_at    timestamptz NOT NULL,
+    records             integer     NOT NULL,
+    oldest_producer     text        NOT NULL,
+    oldest_kind         text        NOT NULL,
+    oldest_generated_at timestamptz NOT NULL,
+    oldest_received_at  timestamptz NOT NULL
+);
+
+-- The orders the hosts are asked in.
+CREATE INDEX IF NOT EXISTS hosts_host ON hosts (host, machine_id);
+CREATE INDEX IF NOT EXISTS hosts_oldest ON hosts (oldest_generated_at, host, machine_id);
