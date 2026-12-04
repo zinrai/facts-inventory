@@ -34,6 +34,14 @@ func TestMain(m *testing.M) {
 // is held to openapi.yaml.
 func mustHandler(t *testing.T) (described, *store) {
 	t.Helper()
+	s := mustOpen(t, mustSchema(t))
+	return described{t: t, h: newHandler(s), asked: map[string]bool{}}, s
+}
+
+// mustSchema makes a schema of the test's own and returns how to connect
+// to it.
+func mustSchema(t *testing.T) *pgxpool.Config {
+	t.Helper()
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, database)
 	if err != nil {
@@ -61,12 +69,34 @@ func mustHandler(t *testing.T) (described, *store) {
 		t.Fatal(err)
 	}
 	config.ConnConfig.RuntimeParams["search_path"] = schema
-	s, err := openStore(ctx, config)
+	return config
+}
+
+func mustOpen(t *testing.T, config *pgxpool.Config) *store {
+	t.Helper()
+	s, err := openStore(context.Background(), config.Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.close)
-	return described{t: t, h: newHandler(s), asked: map[string]bool{}}, s
+	return s
+}
+
+// mustWaitForLock returns once a transaction waits for a lock of the kind
+// that query counts.
+func mustWaitForLock(t *testing.T, s *store, query string) {
+	t.Helper()
+	for range 100 {
+		var waiting int
+		if err := s.pool.QueryRow(context.Background(), query).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("no transaction came to wait for the lock")
 }
 
 func latestLines(t *testing.T, s *store, machineID string) []string {

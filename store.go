@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"log"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -26,13 +27,11 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The schema on every start, not a migration tool: there is one version
-	// of it, and it only creates what is missing.
-	if _, err := pool.Exec(ctx, schemaSQL); err != nil {
+	s := &store{pool: pool}
+	if err := s.applySchema(ctx); err != nil {
 		pool.Close()
 		return nil, err
 	}
-	s := &store{pool: pool}
 	n, err := s.indexUncovered(ctx)
 	if err != nil {
 		pool.Close()
@@ -42,6 +41,21 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 		log.Printf("indexed %d records for search", n)
 	}
 	return s, nil
+}
+
+// applySchema applies the schema on every start, not through a migration
+// tool: there is one version of it, and it only creates what is missing.
+// One statement at a time, not the file at once: sent together they are
+// one transaction, which keeps the lock on every table whose index it
+// looked for while it waits for the next, and deadlocks with the requests
+// of a facts-inventory that is running.
+func (s *store) applySchema(ctx context.Context) error {
+	for _, statement := range strings.SplitAfter(schemaSQL, ";\n") {
+		if _, err := s.pool.Exec(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *store) close() {

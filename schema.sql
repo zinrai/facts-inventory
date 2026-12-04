@@ -1,4 +1,5 @@
--- Applied on every start: it only creates what is missing.
+-- Applied on every start: it only creates what is missing. One statement
+-- at a time, each ending in a semicolon at the end of a line.
 
 -- The newest record of each producer and kind of a host: the inventory.
 -- line is the record as the host sent it; data is its data parsed, kept to
