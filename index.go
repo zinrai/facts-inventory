@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -21,23 +20,21 @@ const longestValue = 1024
 // values, a list's items included: lax mode unwraps a list.
 const insertObjects = `
 WITH new AS (
-    INSERT INTO objects (producer, kind, obj, written, per_host)
-    SELECT p, k, w::jsonb, w, ARRAY(SELECT jsonb_array_elements_text(names::jsonb))
-    FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS t(p, k, w, names)
+    INSERT INTO objects (producer, kind, obj, written)
+    SELECT p, k, w::jsonb, w
+    FROM unnest($1::text[], $2::text[], $3::text[]) AS t(p, k, w)
     ON CONFLICT DO NOTHING
     RETURNING id, obj
 )
 INSERT INTO object_values (value, object_id)
 SELECT v #>> '{}', new.id FROM new, jsonb_path_query(new.obj, '$.* ? (@.type() == "string")') AS v
-WHERE octet_length(v #>> '{}') <= $5
+WHERE octet_length(v #>> '{}') <= $4
 ON CONFLICT DO NOTHING`
 
 const objectIDs = `
-SELECT o.id
-FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS t(p, k, w, names, n)
-JOIN objects o ON o.producer = t.p AND o.kind = t.k AND md5(o.obj::text) = md5(t.w::jsonb::text)
-              AND o.per_host = ARRAY(SELECT jsonb_array_elements_text(t.names::jsonb))
-ORDER BY t.n`
+SELECT t.n, o.id
+FROM unnest($1::text[], $2::text[], $3::text[]) WITH ORDINALITY AS t(p, k, w, n)
+JOIN objects o ON o.producer = t.p AND o.kind = t.k AND md5(o.obj::text) = md5(t.w::jsonb::text)`
 
 // linkedObjects are the objects a host has by a record: those of the
 // record's producer and kind.
@@ -50,50 +47,38 @@ INSERT INTO host_objects (host_id, object_id)
 SELECT $1, id FROM unnest($2::bigint[]) AS t(id)
 ON CONFLICT DO NOTHING`
 
-const insertOwnValues = `
-INSERT INTO own_values (value, object_id, host_id)
-SELECT v, o, $1 FROM unnest($2::text[], $3::bigint[]) AS t(v, o)
-ON CONFLICT DO NOTHING`
-
 // countHostsSQL moves the count of each object by what the request adds
-// and takes away. Summed first: two hosts of one request that lose the
-// same object take it down by two.
+// and takes away, and answers the count before and after. Summed first:
+// two hosts of one request that lose the same object take it down by two.
 const countHostsSQL = `
 UPDATE objects o SET hosts = o.hosts + d.n
 FROM (SELECT id, sum(n)::integer AS n FROM unnest($1::bigint[], $2::integer[]) AS t(id, n) GROUP BY id) d
-WHERE o.id = d.id`
+WHERE o.id = d.id
+RETURNING o.id, o.hosts - d.n, o.hosts`
 
 // indexing is a record that is to be made searchable for its host. keys
-// are its objects as the search index tells them apart, beside objects.
+// are its objects as the search index tells them apart.
 type indexing struct {
-	host    int64
-	record  record
-	objects []indexedObject
-	keys    []objectKey
+	host   int64
+	record record
+	keys   []objectKey
 }
 
 // objectKey is what makes an object the same for every host that has it.
 type objectKey struct {
-	producer, kind, written, perHost string
+	producer, kind, written string
 }
 
 func compareKeys(a, b objectKey) int {
-	return cmp.Or(cmp.Compare(a.producer, b.producer), cmp.Compare(a.kind, b.kind),
-		cmp.Compare(a.written, b.written), cmp.Compare(a.perHost, b.perHost))
+	return cmp.Or(cmp.Compare(a.producer, b.producer), cmp.Compare(a.kind, b.kind), cmp.Compare(a.written, b.written))
 }
 
-// link is what a host has of an object: the string values of its own of
-// the object's per-host properties, of every such object of the host.
-type link struct {
-	object int64
-	own    []string
-}
-
-// hostLinks is what a record gives its host, and gone what it takes away.
+// hostLinks is the objects a record gives its host, and gone those it
+// takes away.
 type hostLinks struct {
-	host  int64
-	links []link
-	gone  []int64
+	host    int64
+	objects []int64
+	gone    []int64
 }
 
 // counts are the objects whose count of hosts a request moves, and by how
@@ -108,6 +93,21 @@ func (c *counts) add(ids []int64, delta int32) {
 	c.deltas = append(c.deltas, slices.Repeat([]int32{delta}, len(ids))...)
 }
 
+// plan is what a request changes: the links of each host, and the counts
+// they move.
+type plan struct {
+	links []hostLinks
+	moved counts
+}
+
+// storeAttempts is how often the objects of a request are stored before
+// it fails. Once is enough but for an object another request deleted, as
+// the last host that had it lost it, between its being found and its
+// being locked. Hosts that gain and lose one object in turns, as fast as
+// they can send, do that to one request in twenty, so ten times in a row
+// is not expected of any; three were seen.
+const storeAttempts = 10
+
 // indexRecords makes the objects of the records searchable for their
 // hosts, and those a host no longer has unsearchable for it: a host that
 // was patched drops out of the search for the vulnerable version. In
@@ -119,30 +119,60 @@ func indexRecords(ctx context.Context, tx pgx.Tx, changed []indexing) error {
 	if err := takeObjects(changed); err != nil {
 		return err
 	}
-	ids, err := storeObjects(ctx, tx, changed)
+	p, err := lockedPlan(ctx, tx, changed)
 	if err != nil {
 		return err
 	}
-	var moved counts
-	var all []hostLinks
-	for _, c := range changed {
-		l, came, err := linksOf(ctx, tx, c, ids)
-		if err != nil {
-			return err
-		}
-		moved.add(l.gone, -1)
-		moved.add(came, 1)
-		all = append(all, l)
-	}
-	if err := countHosts(ctx, tx, moved); err != nil {
+	unused, err := countHosts(ctx, tx, p.moved)
+	if err != nil {
 		return err
 	}
-	for _, l := range all {
+	for _, l := range p.links {
 		if err := linkHost(ctx, tx, l); err != nil {
 			return err
 		}
 	}
-	return nil
+	return deleteObjects(ctx, tx, unused)
+}
+
+// lockedPlan stores the objects of the request, works out what it
+// changes, and locks the objects whose count moves, in the order of their
+// numbers, all those of the request at once: see indexRecords. Again
+// when an object was deleted meanwhile: its number is then of no row,
+// and it is stored anew.
+func lockedPlan(ctx context.Context, tx pgx.Tx, changed []indexing) (plan, error) {
+	for range storeAttempts {
+		p, stored, err := planLinks(ctx, tx, changed)
+		if err != nil {
+			return p, err
+		}
+		locked, err := lockObjects(ctx, tx, p.moved.ids)
+		if err != nil {
+			return p, err
+		}
+		if stored && locked {
+			return p, nil
+		}
+	}
+	return plan{}, errors.New("the objects of the request were deleted as often as they were stored")
+}
+
+func planLinks(ctx context.Context, tx pgx.Tx, changed []indexing) (plan, bool, error) {
+	var p plan
+	ids, stored, err := storeObjects(ctx, tx, changed)
+	if err != nil || !stored {
+		return p, false, err
+	}
+	for _, c := range changed {
+		l, came, err := linksOf(ctx, tx, c, ids)
+		if err != nil {
+			return p, false, err
+		}
+		p.moved.add(l.gone, -1)
+		p.moved.add(came, 1)
+		p.links = append(p.links, l)
+	}
+	return p, true, nil
 }
 
 func takeObjects(changed []indexing) error {
@@ -151,55 +181,47 @@ func takeObjects(changed []indexing) error {
 		if err != nil {
 			return err
 		}
-		changed[i].objects = indexedObjects(data, c.record.perHost())
-		changed[i].keys, err = keysOf(c.record, changed[i].objects)
-		if err != nil {
-			return err
-		}
+		changed[i].keys = keysOf(c.record, indexedObjects(data))
 	}
 	return nil
 }
 
-func keysOf(r record, objects []indexedObject) ([]objectKey, error) {
+func keysOf(r record, written []string) []objectKey {
 	var keys []objectKey
-	for _, o := range objects {
-		names, err := json.Marshal(orEmpty(o.perHost))
-		if err != nil {
-			return nil, err
-		}
-		keys = append(keys, objectKey{r.Producer, r.Kind, o.written, string(names)})
+	for _, w := range written {
+		keys = append(keys, objectKey{r.Producer, r.Kind, w})
 	}
-	return keys, nil
+	return keys
 }
 
 // storeObjects stores the objects not stored yet and returns the number
-// of every object of the request.
-func storeObjects(ctx context.Context, tx pgx.Tx, changed []indexing) (map[objectKey]int64, error) {
+// of every object of the request. The second result is false when one of
+// them has none: it was there when it was to be stored, and deleted
+// before its number was read.
+func storeObjects(ctx context.Context, tx pgx.Tx, changed []indexing) (map[objectKey]int64, bool, error) {
 	seen := map[objectKey]bool{}
 	for _, c := range changed {
 		maps.Insert(seen, maps.All(present(c.keys)))
 	}
 	keys := slices.SortedFunc(maps.Keys(seen), compareKeys)
-	var producers, kinds, written, perHost []string
+	var producers, kinds, written []string
 	for _, k := range keys {
-		producers, kinds = append(producers, k.producer), append(kinds, k.kind)
-		written, perHost = append(written, k.written), append(perHost, k.perHost)
+		producers, kinds, written = append(producers, k.producer), append(kinds, k.kind), append(written, k.written)
 	}
-	if _, err := tx.Exec(ctx, insertObjects, producers, kinds, written, perHost, longestValue); err != nil {
-		return nil, err
+	if _, err := tx.Exec(ctx, insertObjects, producers, kinds, written, longestValue); err != nil {
+		return nil, false, err
 	}
-	ids, err := queryIDs(ctx, tx, objectIDs, producers, kinds, written, perHost)
+	rows, err := tx.Query(ctx, objectIDs, producers, kinds, written)
 	if err != nil {
-		return nil, err
-	}
-	if len(ids) != len(keys) {
-		return nil, errors.New("an object of the request was not stored")
+		return nil, false, err
 	}
 	byKey := map[objectKey]int64{}
-	for i, k := range keys {
-		byKey[k] = ids[i]
-	}
-	return byKey, nil
+	var n, id int64
+	_, err = pgx.ForEachRow(rows, []any{&n, &id}, func() error {
+		byKey[keys[n-1]] = id
+		return nil
+	})
+	return byKey, len(byKey) == len(keys), err
 }
 
 func present(keys []objectKey) map[objectKey]bool {
@@ -214,21 +236,17 @@ func present(keys []objectKey) map[objectKey]bool {
 // objects the host did not have before. Two objects that differ only in
 // how they are written are one object, and one link.
 func linksOf(ctx context.Context, tx pgx.Tx, c indexing, ids map[objectKey]int64) (hostLinks, []int64, error) {
-	own := map[int64][]string{}
-	for i, k := range c.keys {
-		own[ids[k]] = append(own[ids[k]], findable(c.objects[i].own)...)
+	has := map[int64]bool{}
+	for _, k := range c.keys {
+		has[ids[k]] = true
 	}
-	l := hostLinks{host: c.host}
-	for _, id := range slices.Sorted(maps.Keys(own)) {
-		l.links = append(l.links, link{object: id, own: own[id]})
-	}
+	l := hostLinks{host: c.host, objects: slices.Sorted(maps.Keys(has))}
 	had, err := queryIDs(ctx, tx, linkedObjects, c.host, c.record.Producer, c.record.Kind)
 	if err != nil {
 		return l, nil, err
 	}
-	has := linkedIDs(l.links)
-	l.gone = notIn(had, has)
-	return l, notIn(has, had), nil
+	l.gone = notIn(had, l.objects)
+	return l, notIn(l.objects, had), nil
 }
 
 func queryIDs(ctx context.Context, tx pgx.Tx, query string, args ...any) ([]int64, error) {
@@ -237,14 +255,6 @@ func queryIDs(ctx context.Context, tx pgx.Tx, query string, args ...any) ([]int6
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
-}
-
-func linkedIDs(links []link) []int64 {
-	var ids []int64
-	for _, l := range links {
-		ids = append(ids, l.object)
-	}
-	return ids
 }
 
 func notIn(ids, others []int64) []int64 {
@@ -261,48 +271,60 @@ func notIn(ids, others []int64) []int64 {
 	return missing
 }
 
-// countHosts moves the count of hosts of the objects. Their rows are
-// locked in the order of their numbers first, all those of the request
-// at once: see indexRecords.
-func countHosts(ctx context.Context, tx pgx.Tx, moved counts) error {
-	if len(moved.ids) == 0 {
-		return nil
-	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM objects WHERE id = ANY($1) ORDER BY id FOR UPDATE`, moved.ids); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, countHostsSQL, moved.ids, moved.deltas)
-	return err
+// lockObjects locks the objects in the order of their numbers, and tells
+// whether every one of them was there to lock. A locked object stays: it
+// is deleted only by the request that holds it.
+func lockObjects(ctx context.Context, tx pgx.Tx, ids []int64) (bool, error) {
+	distinct := slices.Compact(slices.Sorted(slices.Values(ids)))
+	locked, err := queryIDs(ctx, tx, `SELECT id FROM objects WHERE id = ANY($1) ORDER BY id FOR UPDATE`, distinct)
+	return len(locked) == len(distinct), err
 }
 
-// linkHost writes what the host has of each object, and makes its own
-// values findable in place of those it had.
+// countHosts moves the count of hosts of the objects, which are locked,
+// and marks the values of those a second host came to have. It returns
+// the objects no host has any more.
+func countHosts(ctx context.Context, tx pgx.Tx, moved counts) ([]int64, error) {
+	rows, err := tx.Query(ctx, countHostsSQL, moved.ids, moved.deltas)
+	if err != nil {
+		return nil, err
+	}
+	var unused, shared []int64
+	var id int64
+	var before, after int
+	_, err = pgx.ForEachRow(rows, []any{&id, &before, &after}, func() error {
+		switch {
+		case after == 0:
+			unused = append(unused, id)
+		case before <= 1 && after > 1:
+			shared = append(shared, id)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE object_values SET shared = true WHERE object_id = ANY($1)`, shared)
+	return unused, err
+}
+
+// linkHost writes which objects the host has.
 func linkHost(ctx context.Context, tx pgx.Tx, l hostLinks) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM host_objects WHERE host_id = $1 AND object_id = ANY($2)`, l.host, l.gone); err != nil {
 		return err
 	}
-	var values []string
-	var valueObjects []int64
-	for _, link := range l.links {
-		values = append(values, link.own...)
-		valueObjects = append(valueObjects, slices.Repeat([]int64{link.object}, len(link.own))...)
-	}
-	ids := linkedIDs(l.links)
-	if _, err := tx.Exec(ctx, linkObjects, l.host, ids); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM own_values WHERE host_id = $1 AND object_id = ANY($2)`, l.host, ids); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, insertOwnValues, l.host, values, valueObjects)
+	_, err := tx.Exec(ctx, linkObjects, l.host, l.objects)
 	return err
 }
 
-// findable are the string values of a host's own that the search finds.
-func findable(own []node) []string {
-	var texts []string
-	for _, o := range own {
-		texts = append(texts, o.texts()...)
+// deleteObjects deletes the objects no host has any more, with their
+// values, once nothing links to them. Not left with a count of 0: a
+// server has objects of its own, a disk with its serial, and a fleet
+// that replaces disks would keep every disk it ever had. The request
+// holds their locks, so no other counts on them: see lockedPlan.
+func deleteObjects(ctx context.Context, tx pgx.Tx, unused []int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM object_values WHERE object_id = ANY($1)`, unused); err != nil {
+		return err
 	}
-	return slices.DeleteFunc(texts, func(text string) bool { return len(text) > longestValue })
+	_, err := tx.Exec(ctx, `DELETE FROM objects WHERE id = ANY($1)`, unused)
+	return err
 }

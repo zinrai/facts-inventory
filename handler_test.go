@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func mustHandlerOfScans(t *testing.T) (described, *store, scans) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return described{t: t, h: newHandler(s, scans), asked: map[string]bool{}}, s, scans
+	return described{t: t, h: newHandler(s, scans), asked: &sync.Map{}}, s, scans
 }
 
 // mustSchema makes a schema of the test's own and returns how to connect
@@ -145,6 +146,16 @@ func latestLines(t *testing.T, s *store, machineID string) []string {
 	return queryLines(t, s, `SELECT l.line FROM latest l JOIN hosts h ON h.id = l.host_id WHERE h.machine_id = $1 ORDER BY l.producer, l.kind`, machineID)
 }
 
+// countRows is how many rows a table of the search index has.
+func countRows(t *testing.T, s *store, table string) int {
+	t.Helper()
+	var n int
+	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM `+pgx.Identifier{table}.Sanitize()).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func receivedAt(t *testing.T, s *store, machineID string) time.Time {
 	t.Helper()
 	var at time.Time
@@ -189,8 +200,8 @@ func line(machineID, kind, generatedAt, data string) string {
 		kind, machineID, generatedAt, data)
 }
 
-// perHostLine is a line whose producer names the properties every host
-// has its own of.
+// perHostLine is a line of hostfacts v0.4.0, which named the properties
+// every host has its own of.
 func perHostLine(machineID, kind, generatedAt, perHost, data string) string {
 	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","per_host":%s,"data":%s}`+"\n",
 		kind, machineID, generatedAt, perHost, data)
@@ -203,11 +214,10 @@ func mustDecode(t *testing.T, body string, v any) {
 	}
 }
 
-// lineOf is a line of a host by the number n, whose producer names the
-// properties every host has its own of.
-func lineOf(n int, kind, perHost, data string) string {
-	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node%02d","machine_id":"%032x","generated_at":"2026-12-01T00:00:00Z","producer":"hostfacts","producer_version":"0.1.0","per_host":%s,"data":%s}`+"\n",
-		kind, n, n, perHost, data)
+// lineOf is a line of a host by the number n.
+func lineOf(n int, kind, data string) string {
+	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node%02d","machine_id":"%032x","generated_at":"2026-12-01T00:00:00Z","producer":"hostfacts","producer_version":"0.1.0","data":%s}`+"\n",
+		kind, n, n, data)
 }
 
 func post(h http.Handler, body string) *httptest.ResponseRecorder {

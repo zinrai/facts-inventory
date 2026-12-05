@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -41,28 +40,18 @@ func compileRecordSchema() *jsonschema.Schema {
 }
 
 type record struct {
-	Kind        string `json:"kind"`
-	Host        string `json:"host"`
-	MachineID   string `json:"machine_id"`
-	GeneratedAt string `json:"generated_at"`
-	Producer    string `json:"producer"`
-	// PerHost names the properties in Data whose values every host has of
-	// its own: its producer says so, and nothing here knows the kind.
-	PerHost []string        `json:"per_host"`
-	Data    json.RawMessage `json:"data"`
+	Kind        string          `json:"kind"`
+	Host        string          `json:"host"`
+	MachineID   string          `json:"machine_id"`
+	GeneratedAt string          `json:"generated_at"`
+	Producer    string          `json:"producer"`
+	Data        json.RawMessage `json:"data"`
 
 	// At is generated_at as a time, which orders the records of a host.
 	At time.Time `json:"-"`
 	// line is the record as received; it is what is stored, never a
 	// re-encoding.
 	line []byte
-}
-
-// perHost is what the record names per host, each once and in one order,
-// never null: two producers' versions that list the names in another
-// order mean the same.
-func (r record) perHost() []string {
-	return orEmpty(slices.Compact(slices.Sorted(slices.Values(r.PerHost))))
 }
 
 // parseRecords checks every line before returning any: a file with one bad

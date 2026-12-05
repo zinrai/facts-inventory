@@ -15,54 +15,43 @@ import (
 // this many rows a person narrows the search rather than reads on.
 const searchLimit = 500
 
-// searchRow is what the hosts that sent the value have in common: an
-// object, without the properties every host has its own of (a serial, a
-// UUID), which perHost names. Hosts is how many have it, or, when only
-// their own values matched, how many of them have one that did.
+// searchRow is an object the hosts sent that has the value, whole, and
+// how many hosts sent the identical one.
 type searchRow struct {
 	Producer string
 	Kind     string
 	Object   node
-	PerHost  []string
 	Hosts    int
-	q        string
-	match    match
 }
 
-// searchSQL finds objects two ways. shared: by a value the hosts that
-// have the object have in common, with the count kept in objects; all of
-// those hosts have the value. own: by a value each host has of its own,
-// counted here, as only some of the object's hosts may have one that
-// matches: the hosts of one network, of all that have such an interface.
-// An object found both ways is all of its hosts'.
+// searchSQL finds the objects that have the value: every one several
+// hosts have, and of those one host has only as many as a search
+// answers. They all count 1, so which of them are answered does not
+// change what comes first, and a value a million disks have is then read
+// as 500 rows, not as a million.
 const searchSQL = `
-WITH shared AS (
-    SELECT o.id, o.hosts FROM objects o
-    WHERE o.id IN (SELECT object_id FROM object_values WHERE %[1]s) AND o.hosts > 0
-), own AS (
-    SELECT object_id AS id, count(DISTINCT host_id) AS hosts FROM own_values WHERE %[1]s GROUP BY object_id
-), found AS (
-    SELECT id, hosts FROM shared
-    UNION ALL
-    SELECT id, hosts FROM own WHERE id NOT IN (SELECT id FROM shared)
+WITH found AS (
+    SELECT object_id AS id FROM object_values WHERE %[1]s AND shared
+    UNION
+    (SELECT object_id FROM object_values WHERE %[1]s AND NOT shared LIMIT $2)
 )
-SELECT o.producer, o.kind, o.per_host, o.written, f.hosts
+SELECT o.producer, o.kind, o.written, o.hosts
 FROM found f JOIN objects o ON o.id = f.id
-ORDER BY o.producer, o.kind, f.hosts DESC, o.written
+ORDER BY o.producer, o.kind, o.hosts DESC, o.written
 LIMIT $2`
 
-// search returns what the hosts that have a string value matching q have
-// in common, by producer and kind, the most common first. The second
-// result tells whether the limit cut the list.
+// search returns the objects that have a string value matching q, by
+// producer and kind, those most hosts have first. The second result tells
+// whether the limit cut the list.
 func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, bool, error) {
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(searchSQL, matchBy[m]), q, searchLimit+1)
 	if err != nil {
 		return nil, false, err
 	}
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (searchRow, error) {
-		r := searchRow{q: q, match: m}
+		var r searchRow
 		var written string
-		if err := row.Scan(&r.Producer, &r.Kind, &r.PerHost, &written, &r.Hosts); err != nil {
+		if err := row.Scan(&r.Producer, &r.Kind, &written, &r.Hosts); err != nil {
 			return r, err
 		}
 		var err error
@@ -78,8 +67,8 @@ func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, boo
 	return found, false, nil
 }
 
-// getSearch answers what the hosts that have a value have in common:
-// GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
+// getSearch answers the objects that have a value, with their hosts
+// counted: GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
 // hosts, for a client to follow as it is: what makes a row may change.
 func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -111,7 +100,6 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		Producer string          `json:"producer"`
 		Kind     string          `json:"kind"`
 		Object   json.RawMessage `json:"object"`
-		PerHost  []string        `json:"per_host"`
 		Hosts    int             `json:"hosts"`
 		Found    string          `json:"found"`
 	}
@@ -120,7 +108,7 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		Truncated bool  `json:"truncated"`
 	}{Rows: []row{}, Truncated: truncated}
 	for _, f := range rows {
-		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Hosts, f.FoundURL()})
+		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), f.Hosts, f.FoundURL()})
 	}
 	writeJSON(w, out)
 }

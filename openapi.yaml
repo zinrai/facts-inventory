@@ -167,7 +167,7 @@ paths:
           $ref: "#/components/responses/Failed"
   /api/search:
     get:
-      summary: What the hosts that have a value have in common.
+      summary: The objects that have a value, with their hosts counted.
       description: |-
         Looks through the string values in the data the hosts sent, of
         every producer and kind: the strings, and the strings in a list,
@@ -323,26 +323,19 @@ components:
           type: boolean
     Row:
       description: |-
-        An object the hosts sent, with how many hosts have it. It is
-        without the properties its record names in per_host, which every
-        host has its own value of: servers of one model, which differ in
-        their serial, are one row. When only such a value matched, hosts
-        counts the hosts whose own value did.
+        An object the hosts sent, whole, with how many hosts sent the
+        identical one: servers of one model, which differ in their serial,
+        are a row each.
       type: object
-      required: [producer, kind, object, per_host, hosts, found]
+      required: [producer, kind, object, hosts, found]
       properties:
         producer:
           type: string
         kind:
           type: string
         object:
-          description: The object, without the properties of per_host, in the order its producer wrote.
+          description: The object, in the order its producer wrote.
           type: object
-        per_host:
-          description: The properties every host has its own value of.
-          type: array
-          items:
-            type: string
         hosts:
           description: How many hosts have it.
           type: integer
@@ -351,7 +344,7 @@ components:
           type: string
     Found:
       type: object
-      required: [producer, kind, object, per_host, q, match, hosts]
+      required: [producer, kind, object, hosts]
       properties:
         producer:
           type: string
@@ -359,15 +352,6 @@ components:
           type: string
         object:
           type: object
-        per_host:
-          type: array
-          items:
-            type: string
-        q:
-          description: The value searched for.
-          type: string
-        match:
-          $ref: "#/components/schemas/Match"
         hosts:
           type: array
           items:

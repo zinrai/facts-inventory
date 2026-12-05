@@ -81,13 +81,6 @@ to 32 MiB. It holds one record of a `kind` of a `producer` for a
 `machine_id`: whatever puts the files of several hosts or several days
 together sends the newest of each.
 
-A record may name, in `per_host`, the properties in its `data` whose
-values every host has of its own, as hostfacts names `serial` and `uuid`
-for dmi. facts-inventory then keeps what the hosts have in common once,
-and each host's own values apart: the servers of one model are one row of
-a search, not a row each. It takes the names as its producer gives
-them, and knows no kind.
-
 - `200`: every line was checked and the request stored, in one transaction.
   A record is stored only when its `generated_at` is after the stored one of
   its `machine_id`, `producer` and `kind`. A resend changes nothing but
@@ -171,30 +164,25 @@ for what contains `q`: no index answers that, and reading every value
 takes longer with every host. What is known by its middle alone is looked
 for in the records.
 
-The answer has `rows`, by producer and kind. Each row is an `object` the
-hosts sent, such as one package at one version, with how many `hosts` have
-it; identical objects are counted once. The `object` is without the
-properties its record names in `per_host`, which the row lists: servers of
-one model, which differ in their serial, are counted on one row. A value a
-host has of its own is searched too: a serial finds its host, and the
-start of an address the hosts of a network; `hosts` then counts the hosts
-whose own value matched. `truncated` tells that there were more than 500
-rows.
+The answer has `rows`, by producer and kind, those most hosts have first.
+Each row is an `object` the hosts sent, whole, such as one package at one
+version, with how many `hosts` sent the identical one. `truncated` tells
+that there were more than 500 rows.
 
 A row's `found` is the URL of its hosts. Follow it as it is; what it is
 made of may change. `GET /api/found?...` answers the row again, with its
 `hosts` by name, each by its `machine_id` and name: all of them, which is
-what hands the hosts to another tool. What each has of its own is in its
-records.
-
-A producer that names no `per_host` where hosts have values of their own
-gets a row for each host. Its records are found all the same; a search
-for what such hosts have in common, as their model, answers a row a host
-and stops at 500.
+what hands the hosts to another tool.
 
 facts-inventory does not know what a kind's data means. It finds objects
-by their values, so a new producer is searchable as soon as it sends.
-Whether a version is vulnerable is not for it to judge.
+by their values, so a new producer is searchable as soon as it sends, and
+has nothing to say of its data to be so. Whether a version is vulnerable
+is not for facts-inventory to judge. Neither is which properties tell one
+piece of hardware from another of its make: two servers of one model
+differ in their serial and are a row each, so a search for the model
+finds the servers, 500 at most, and does not count them. Counting them
+is for what knows the kind, as a tool that reads
+`/api/records?producer=hostfacts&kind=dmi`.
 
 A host that stops sending keeps its records, and facts-inventory does not
 guess why: the host may be out of service, stopped, reinstalled with another
@@ -232,13 +220,12 @@ from a record is derived when it arrives.
 - `latest`: the newest record of each host, `producer` and `kind`: what
   every host runs now, not what it ran before. `line` is the record as the
   host sent it.
-- `objects`, `host_objects`, `object_values` and `own_values`: the search
-  index. Every distinct object in the records that has a value of its own,
-  once, without its `per_host` properties; how many hosts have it; which
-  host has which; and the string values a search finds them by, those the
-  hosts have in common and those each has of its own. It is made again for a
-  record when its data or its `per_host` changes, and only then: hosts
-  resend unchanged facts every day.
+- `objects`, `host_objects` and `object_values`: the search index. Every
+  distinct object in the records that has a string of its own, once; how
+  many hosts have it; which host has which; and the string values a
+  search finds it by. It is made again for a record when its data
+  changes, and only then: hosts resend unchanged facts every day. An
+  object no host has any more is deleted.
 
 Every request is stored in one transaction: a request that fails stores
 nothing, and the host sends it again on its next run. The requests about

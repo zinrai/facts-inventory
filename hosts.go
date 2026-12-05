@@ -151,13 +151,20 @@ func (s *store) removeHost(ctx context.Context, machineID string) error {
 		if err != nil {
 			return err
 		}
-		var moved counts
-		moved.add(had, -1)
-		if err := countHosts(ctx, tx, moved); err != nil {
+		// Every one is there to lock: the host has them.
+		if _, err := lockObjects(ctx, tx, had); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM hosts WHERE id = $1`, id)
-		return err
+		var moved counts
+		moved.add(had, -1)
+		unused, err := countHosts(ctx, tx, moved)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM hosts WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return deleteObjects(ctx, tx, unused)
 	})
 }
 

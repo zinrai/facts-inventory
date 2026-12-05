@@ -46,15 +46,16 @@ func (s *store) prepare(ctx context.Context) error {
 }
 
 // refuseTablesOfBefore stops on the tables of a facts-inventory that kept
-// the records by machine_id, or a host's own values with its links. Each
-// by a column it had and this one has not. No migration: the hosts send their records
+// the records by machine_id, a host's own values with its links, or the
+// objects without what their records named per host. Each by a column it
+// had and this one has not. No migration: the hosts send their records
 // again, and a database made again holds in a day what this one held.
 func (s *store) refuseTablesOfBefore(ctx context.Context) error {
 	var before bool
 	err := s.pool.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = current_schema()
-                 AND (table_name, column_name) IN (('latest', 'machine_id'), ('host_objects', 'own')))`).Scan(&before)
+                 AND (table_name, column_name) IN (('latest', 'machine_id'), ('host_objects', 'own'), ('objects', 'per_host')))`).Scan(&before)
 	if err != nil {
 		return err
 	}

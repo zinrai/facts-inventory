@@ -9,24 +9,24 @@ import (
 	"testing"
 )
 
-func TestRowFoundByOwnValuesListsOnlyTheHostsWhoseValueMatched(t *testing.T) {
+func TestRowLeadsToTheHostsThatSentItsObjectAndNoOther(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 6 {
-		address := fmt.Sprintf(`{"addresses":[{"interface":"bond0.100","address":"10.%d.0.%d","prefix_length":24}]}`, 2+i%2, i)
-		mustPost(t, h, lineOf(i+1, "net", `["address"]`, address))
+		address := fmt.Sprintf(`{"addresses":[{"interface":"bond0.100","address":"10.%d.0.0","prefix_length":24}]}`, 2+i%2)
+		mustPost(t, h, lineOf(i+1, "net", address))
 	}
 
 	rows := mustSearch(t, s, "10.3.", matchPrefix)
 
 	if len(rows) != 1 || rows[0].Hosts != 3 {
-		t.Fatalf("rows = %+v, want one row of the 3 hosts in 10.3.", rows)
+		t.Fatalf("rows = %+v, want one row of the 3 hosts with 10.3.0.0", rows)
 	}
 	hosts := mustFound(t, h, rows[0])
 	if len(hosts) != 3 {
-		t.Errorf("hosts = %+v, want the 3 hosts in 10.3.", hosts)
+		t.Fatalf("hosts = %+v, want the 3 hosts with 10.3.0.0", hosts)
 	}
 	if names := []string{hosts[0].Host, hosts[1].Host, hosts[2].Host}; !slices.Equal(names, []string{"node02", "node04", "node06"}) {
-		t.Errorf("hosts = %v, want node02, node04 and node06, whose addresses start with 10.3.", names)
+		t.Errorf("hosts = %v, want node02, node04 and node06, by name", names)
 	}
 }
 

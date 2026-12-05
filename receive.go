@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -150,7 +149,7 @@ func lockedHosts(ctx context.Context, tx pgx.Tx, machineIDs []string) (hostIDs, 
 // generated_at is not after the stored one's is a resend or an older file.
 const upsertLatest = `
 INSERT INTO latest AS l (host_id, producer, kind, host, generated_at, received_at, line, index_md5)
-VALUES ($1, $2, $3, $4, $5, now(), $6, md5($7::jsonb::text || $8))
+VALUES ($1, $2, $3, $4, $5, now(), $6, md5($7::jsonb::text))
 ON CONFLICT (host_id, producer, kind) DO UPDATE
 SET host = EXCLUDED.host, generated_at = EXCLUDED.generated_at, received_at = EXCLUDED.received_at,
     line = EXCLUDED.line, index_md5 = EXCLUDED.index_md5
@@ -165,23 +164,19 @@ UPDATE latest SET received_at = now()
 WHERE host_id = $1 AND producer = $2 AND kind = $3 AND generated_at = $4`
 
 // addRecord stores a record that is newer than the stored one. The search
-// index is made again only when what it is made from changed, the data or
-// what the record names per host: hosts resend unchanged facts every day.
+// index is made again only when what it is made from changed, the data:
+// hosts resend unchanged facts every day.
 // The hash is of the data as jsonb writes it, so that a producer that only
 // spaces its output otherwise changes nothing.
 func addRecord(ctx context.Context, tx pgx.Tx, hostID int64, r record) (arrival, error) {
 	// Microseconds, as PostgreSQL keeps them: a finer generated_at would
 	// otherwise look newer than itself once stored.
 	at := r.At.Truncate(time.Microsecond)
-	perHost, err := json.Marshal(r.perHost())
-	if err != nil {
-		return notNewer, err
-	}
 	var prevAt time.Time
 	var same bool
-	err = tx.QueryRow(ctx,
-		`SELECT generated_at, index_md5 = md5($4::jsonb::text || $5) FROM latest WHERE host_id = $1 AND producer = $2 AND kind = $3`,
-		hostID, r.Producer, r.Kind, string(r.Data), string(perHost)).Scan(&prevAt, &same)
+	err := tx.QueryRow(ctx,
+		`SELECT generated_at, index_md5 = md5($4::jsonb::text) FROM latest WHERE host_id = $1 AND producer = $2 AND kind = $3`,
+		hostID, r.Producer, r.Kind, string(r.Data)).Scan(&prevAt, &same)
 	known := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return notNewer, err
@@ -190,7 +185,7 @@ func addRecord(ctx context.Context, tx pgx.Tx, hostID int64, r record) (arrival,
 		_, err := tx.Exec(ctx, noteArrival, hostID, r.Producer, r.Kind, at)
 		return notNewer, err
 	}
-	if _, err := tx.Exec(ctx, upsertLatest, hostID, r.Producer, r.Kind, r.Host, at, string(r.line), string(r.Data), string(perHost)); err != nil {
+	if _, err := tx.Exec(ctx, upsertLatest, hostID, r.Producer, r.Kind, r.Host, at, string(r.line), string(r.Data)); err != nil {
 		return notNewer, err
 	}
 	if known && same {

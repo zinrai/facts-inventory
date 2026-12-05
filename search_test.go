@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -60,21 +61,31 @@ func TestPatchedHostDropsOutOfTheSearch(t *testing.T) {
 	}
 }
 
-func TestHostsThatDifferInWhatTheirRecordNamesPerHostAreOneRow(t *testing.T) {
+func TestServersOfOneModelAreARowEachWithTheirSerial(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 3 {
-		system := fmt.Sprintf(`{"system":{"vendor":"Dell Inc.","product":"PowerEdge R650","serial":"SN%04d"}}`, i)
-		mustPost(t, h, lineOf(i+1, "dmi", `["serial","uuid"]`, system))
+		mustPost(t, h, lineOf(i+1, "dmi", fmt.Sprintf(`{"system":{"vendor":"Dell Inc.","product":"PowerEdge R650","serial":"SN%04d"}}`, i)))
 	}
 
 	rows := mustSearch(t, s, "PowerEdge R650", matchIs)
 
-	if len(rows) != 1 || rows[0].Hosts != 3 || !slices.Equal(rows[0].PerHost, []string{"serial"}) || !rows[0].Object.Get("serial").IsMissing() {
-		t.Fatalf("rows = %+v, want one row of 3 hosts, without the serial each has its own of", rows)
+	if len(rows) != 3 || rows[0].Hosts != 1 || rows[0].Object.Get("serial").Text() != "SN0000" {
+		t.Fatalf("rows = %+v, want a row for each server, whole: nothing here knows that a serial tells two of a model apart", rows)
 	}
-	hosts := mustFound(t, h, rows[0])
-	if len(hosts) != 3 || hosts[0].Host != "node01" || hosts[2].Host != "node03" {
-		t.Errorf("hosts = %+v, want all three by name", hosts)
+	if hosts := mustFound(t, h, rows[2]); len(hosts) != 1 || hosts[0].Host != "node03" {
+		t.Errorf("hosts of the third row = %+v, want node03 alone", hosts)
+	}
+}
+
+func TestWhatARecordOfBeforeNamesPerHostIsNotRead(t *testing.T) {
+	h, s := mustHandler(t)
+	system := `{"system":{"product":"PowerEdge R650","serial":"SN%04d"}}`
+
+	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-01T00:00:00Z", `["serial"]`, fmt.Sprintf(system, 1)))
+	mustPost(t, h, perHostLine(hostB, "dmi", "2026-12-01T00:00:00Z", `["serial"]`, fmt.Sprintf(system, 2)))
+
+	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 2 || rows[0].Object.Get("serial").IsMissing() {
+		t.Errorf("rows = %+v, want a row for each server with its serial: a record of hostfacts v0.4.0 is taken as any other", rows)
 	}
 }
 
@@ -82,7 +93,7 @@ func TestHostIsFoundByAValueOfItsOwn(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 3 {
 		system := fmt.Sprintf(`{"system":{"vendor":"Dell Inc.","product":"PowerEdge R650","serial":"SN%04d"}}`, i)
-		mustPost(t, h, lineOf(i+1, "dmi", `["serial"]`, system))
+		mustPost(t, h, lineOf(i+1, "dmi", system))
 	}
 
 	rows := mustSearch(t, s, "SN0001", matchIs)
@@ -95,11 +106,10 @@ func TestHostIsFoundByAValueOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestHostWithTwoObjectsThatDifferPerHostIsCountedOnce(t *testing.T) {
+func TestHostWithTwoOfAnObjectIsCountedOnce(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 3 {
-		disks := fmt.Sprintf(`{"disks":[{"model":"MZ7L3480","serial":"S%04d-A"},{"model":"MZ7L3480","serial":"S%04d-B"}]}`, i, i)
-		mustPost(t, h, lineOf(i+1, "block", `["serial"]`, disks))
+		mustPost(t, h, lineOf(i+1, "block", `{"disks":[{"model":"MZ7L3480"},{"model":"MZ7L3480"}]}`))
 	}
 
 	rows := mustSearch(t, s, "MZ7L3480", matchIs)
@@ -110,33 +120,15 @@ func TestHostWithTwoObjectsThatDifferPerHostIsCountedOnce(t *testing.T) {
 	if hosts := mustFound(t, h, rows[0]); len(hosts) != 3 {
 		t.Errorf("hosts = %+v, want each host once", hosts)
 	}
-	if rows := mustSearch(t, s, "S0002", matchPrefix); len(rows) != 1 || rows[0].Hosts != 1 {
-		t.Errorf("rows for the serials that start with S0002 = %+v, want the one host that has both, once", rows)
-	}
 }
 
-func TestPerHostPropertyDeepInAnObjectDoesNotKeepHostsApart(t *testing.T) {
+func TestObjectWithoutAStringOfItsOwnIsNotKept(t *testing.T) {
 	h, s := mustHandler(t)
-	for i := range 3 {
-		memory := fmt.Sprintf(`{"summary":{"type":"DDR4","modules":[{"locator":"A1","serial":"M%04d"}]}}`, i)
-		mustPost(t, h, lineOf(i+1, "memory", `["serial"]`, memory))
-	}
 
-	rows := mustSearch(t, s, "DDR4", matchIs)
+	mustPost(t, h, line(hostA, "cpu", "2026-12-01T00:00:00Z", `{"logical_cpus":48,"packages":[{"model":"XEON 4410Y","cores":12}]}`))
 
-	if len(rows) != 1 || rows[0].Hosts != 3 {
-		t.Errorf("rows = %+v, want one row of 3 hosts: their summaries differ only in the serials of the modules listed in them", rows)
-	}
-}
-
-func TestHostsWithoutPerHostNamedAreARowEach(t *testing.T) {
-	h, s := mustHandler(t)
-	for i := range 3 {
-		mustPost(t, h, line(fmt.Sprintf("%032x", i+1), "dmi", "2026-12-01T00:00:00Z", fmt.Sprintf(`{"system":{"product":"PowerEdge R650","serial":"SN%04d"}}`, i)))
-	}
-
-	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 3 {
-		t.Errorf("rows = %+v, want a row for each host: nothing said their serials are their own", rows)
+	if n := countRows(t, s, "objects"); n != 1 {
+		t.Errorf("objects = %d, want the package alone: the object that counts the CPUs has nothing a search is for", n)
 	}
 }
 
@@ -151,13 +143,12 @@ func TestHostThatPatchesOnePackageIsStillCountedOnceForThoseItKept(t *testing.T)
 	}
 }
 
-func TestHostWhoseOwnValueChangedIsFoundByTheNewOneAlone(t *testing.T) {
+func TestHostWhoseSerialChangedIsFoundByTheNewOneAlone(t *testing.T) {
 	h, s := mustHandler(t)
 	system := `{"system":{"product":"PowerEdge R650","serial":%q}}`
 	mustPost(t, h, line(hostA, "dmi", "2026-12-01T00:00:00Z", fmt.Sprintf(system, "SN-OLD")))
 
-	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-02T00:00:00Z", `["serial"]`, fmt.Sprintf(system, "SN-OLD")))
-	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-03T00:00:00Z", `["serial"]`, fmt.Sprintf(system, "SN-NEW")))
+	mustPost(t, h, line(hostA, "dmi", "2026-12-02T00:00:00Z", fmt.Sprintf(system, "SN-NEW")))
 
 	if rows := mustSearch(t, s, "SN-OLD", matchIs); len(rows) != 0 {
 		t.Errorf("rows for the serial the host had = %+v, want none", rows)
@@ -165,18 +156,46 @@ func TestHostWhoseOwnValueChangedIsFoundByTheNewOneAlone(t *testing.T) {
 	if rows := mustSearch(t, s, "SN-NEW", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
 		t.Errorf("rows for the serial the host has = %+v, want its one row", rows)
 	}
+	if n := countRows(t, s, "objects"); n != 1 {
+		t.Errorf("objects = %d, want the one the host has: what no host has any more is deleted, or a fleet keeps every disk it ever had", n)
+	}
 }
 
-func TestObjectFoundByASharedValueAndByAnOwnValueIsOneRowOfAllItsHosts(t *testing.T) {
+func TestObjectsSeveralHostsHaveComeBeforeAMultitudeOneHostEachHas(t *testing.T) {
 	h, s := mustHandler(t)
-	for i := range 2 {
-		mustPost(t, h, lineOf(i+1, "net", `["address"]`, fmt.Sprintf(`{"interfaces":[{"name":"eth0","address":"eth0-%d"}]}`, i)))
+	var disks []string
+	for i := range searchLimit + 100 {
+		disks = append(disks, fmt.Sprintf(`{"maker":"Samsung","serial":"S%05d"}`, i))
 	}
+	mustPost(t, h, lineOf(1, "block", `{"disks":[`+strings.Join(disks, ",")+`]}`))
+	mustPost(t, h, lineOf(2, "block", `{"disks":[{"maker":"Samsung","size":"480G"}]}`)+lineOf(3, "block", `{"disks":[{"maker":"Samsung","size":"480G"}]}`))
 
-	rows := mustSearch(t, s, "eth0", matchPrefix)
+	rows, truncated, err := s.search(context.Background(), "Samsung", matchIs)
 
-	if len(rows) != 1 || rows[0].Hosts != 2 {
-		t.Errorf("rows = %+v, want the interface once, with both hosts", rows)
+	if err != nil || len(rows) != searchLimit || !truncated {
+		t.Fatalf("search = %d rows, truncated %v, %v; want %d and told that it was cut", len(rows), truncated, err, searchLimit)
+	}
+	if rows[0].Hosts != 2 || rows[0].Object.Get("size").Text() != "480G" {
+		t.Errorf("first row = %+v, want the disk two hosts have: it must not be lost among those one host has", rows[0])
+	}
+}
+
+func TestObjectIsFoundWhetherOneHostHasItOrSeveral(t *testing.T) {
+	h, s := mustHandler(t)
+	has := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", has))
+	one := mustSearch(t, s, "openssl", matchIs)
+
+	mustPost(t, h, line(hostB, "dpkg", "2026-12-01T00:00:00Z", has))
+	two := mustSearch(t, s, "openssl", matchIs)
+
+	mustPost(t, h, line(hostB, "dpkg", "2026-12-02T00:00:00Z", `{"packages":[]}`))
+	oneAgain := mustSearch(t, s, "openssl", matchIs)
+
+	for i, rows := range [][]searchRow{one, two, oneAgain} {
+		if want := []int{1, 2, 1}[i]; len(rows) != 1 || rows[0].Hosts != want {
+			t.Errorf("after step %d: rows = %+v, want openssl once with %d hosts", i+1, rows, want)
+		}
 	}
 }
 
@@ -212,7 +231,7 @@ func TestValueTooLongToFindIsStoredAndTheRestOfItsObjectIsFound(t *testing.T) {
 	}
 
 	mustPost(t, h, line(hostA, "x", "2026-12-01T00:00:00Z", `{"things":[{"name":"licence","text":"`+long+`"}]}`))
-	mustPost(t, h, perHostLine(hostA, "block", "2026-12-01T00:00:00Z", `["serial","note"]`, `{"devices":[`+strings.Join(disks, ",")+`,{"model":"ST16000","note":"`+long+`"}]}`))
+	mustPost(t, h, line(hostA, "block", "2026-12-01T00:00:00Z", `{"devices":[`+strings.Join(disks, ",")+`,{"model":"ST16000","note":"`+long+`"}]}`))
 
 	if rows := mustSearch(t, s, "licence", matchIs); len(rows) != 1 {
 		t.Errorf("rows for the name beside the long text = %+v, want its object", rows)
@@ -234,23 +253,6 @@ func mustSearch(t *testing.T, s *store, q string, m match) []searchRow {
 	return matches
 }
 
-func TestRecordThatComesToNameAPropertyPerHostIsMadeSearchableAgain(t *testing.T) {
-	h, s := mustHandler(t)
-	system := `{"system":{"product":"PowerEdge R650","serial":"SN%04d"}}`
-	for i := range 3 {
-		mustPost(t, h, line(fmt.Sprintf("%032x", i+1), "dmi", "2026-12-01T00:00:00Z", fmt.Sprintf(system, i)))
-	}
-
-	for i := range 3 {
-		newer := strings.Replace(lineOf(i+1, "dmi", `["serial"]`, fmt.Sprintf(system, i)), "2026-12-01", "2026-12-02", 1)
-		mustPost(t, h, newer)
-	}
-
-	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 1 || rows[0].Hosts != 3 {
-		t.Errorf("rows = %+v, want one row of 3 hosts: their data is as it was, and their producer now says the serial is their own", rows)
-	}
-}
-
 func TestTwoHostsOfOneRequestThatLoseAnObjectAreBothOffItsCount(t *testing.T) {
 	h, s := mustHandler(t)
 	was := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`
@@ -262,6 +264,45 @@ func TestTwoHostsOfOneRequestThatLoseAnObjectAreBothOffItsCount(t *testing.T) {
 	rows := mustSearch(t, s, "openssl", matchIs)
 	if len(rows) != 1 || rows[0].Hosts != 2 || rows[0].Object.Get("version").Text() != "3.0.2" {
 		t.Errorf("rows = %+v, want 3.0.2 on both hosts and 3.0.1 on none", rows)
+	}
+}
+
+func TestHostsThatGainAndLoseOneObjectAtOnceLeaveItsCountRight(t *testing.T) {
+	h, s := mustHandler(t)
+	const hosts, rounds = 8, 20
+	with, without := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`, `{"packages":[]}`
+	at := func(n int, data string, minute int) string {
+		return strings.Replace(lineOf(n+1, "dpkg", data), "2026-12-01T00:00:00Z", fmt.Sprintf("2026-12-01T00:%02d:00Z", minute), 1)
+	}
+	failed := make(chan string, hosts*rounds)
+	var wg sync.WaitGroup
+	for n := range hosts {
+		wg.Go(func() {
+			for round := range rounds {
+				// Half of the hosts gain the object while the other half
+				// lose it, so that the last host to lose it deletes it as
+				// another stores it.
+				data := []string{with, without}[(round+n)%2]
+				if resp := post(h, at(n, data, round)); resp.Code != http.StatusOK {
+					failed <- fmt.Sprintf("host %d round %d: %d %s", n+1, round, resp.Code, resp.Body.String())
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(failed)
+	for n := range hosts {
+		mustPost(t, h, at(n, with, rounds))
+	}
+
+	for f := range failed {
+		t.Error(f)
+	}
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != hosts {
+		t.Errorf("rows = %+v, want openssl once with all %d hosts, which all have it in the end", rows, hosts)
+	}
+	if objects, links := countRows(t, s, "objects"), countRows(t, s, "host_objects"); objects != 1 || links != hosts {
+		t.Errorf("objects = %d, links = %d; want 1 and %d", objects, links, hosts)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -73,7 +74,7 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/api/hosts/"+hostA, nil))
 
 	for _, operation := range operations(specification) {
-		if !h.asked[operation] {
+		if _, asked := h.asked.Load(operation); !asked {
 			t.Errorf("%s is in openapi.yaml and was not asked here", operation)
 		}
 	}
@@ -100,9 +101,11 @@ func operationsOf(path string, item *openapi3.PathItem) []string {
 // that the tests fail when the two part: a request it does not name, a
 // status it does not give, a body that is not what it describes.
 type described struct {
-	t     *testing.T
-	h     http.Handler
-	asked map[string]bool
+	t *testing.T
+	h http.Handler
+	// asked is the operations that were answered. A sync.Map, not a map:
+	// a test asks from several goroutines at once.
+	asked *sync.Map
 }
 
 func (d described) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +130,7 @@ func (d described) check(r *http.Request, answer *httptest.ResponseRecorder) {
 	// Asked when it was answered, not when it was refused: a refusal
 	// shows nothing of what the operation answers.
 	if answer.Code < 300 {
-		d.asked[r.Method+" "+route.Path] = true
+		d.asked.Store(r.Method+" "+route.Path, true)
 	}
 	request := &openapi3filter.RequestValidationInput{
 		Request: r, PathParams: pathParams, Route: route,

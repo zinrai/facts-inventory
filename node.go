@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -151,41 +150,6 @@ func quoteJSON(s string) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-func (n node) sortedMembers() []member {
-	return slices.SortedFunc(slices.Values(n.members), func(a, b member) int { return cmp.Compare(a.Key, b.Key) })
-}
-
-func (n node) keys() []string {
-	var keys []string
-	for _, m := range n.members {
-		keys = append(keys, m.Key)
-	}
-	return keys
-}
-
-// texts are the string values of an object, a list's items included: what
-// a search finds it by.
-func (n node) texts() []string {
-	var texts []string
-	for _, m := range n.members {
-		texts = append(texts, m.Value.strings()...)
-	}
-	return texts
-}
-
-func (n node) strings() []string {
-	if n.kind == scalarNode && n.isText {
-		return []string{n.scalar}
-	}
-	var texts []string
-	for _, item := range n.items {
-		if item.kind == scalarNode && item.isText {
-			texts = append(texts, item.scalar)
-		}
-	}
-	return texts
-}
-
 func (n node) walk(f func(node)) {
 	if n.kind == objectNode {
 		f(n)
@@ -198,9 +162,11 @@ func (n node) walk(f func(node)) {
 	}
 }
 
-func (n node) hasScalar() bool {
+// hasText tells whether the object has a string of its own, or a list
+// with one: what a search finds an object by.
+func (n node) hasText() bool {
 	for _, m := range n.members {
-		if m.Value.kind == scalarNode {
+		if m.Value.isText || slices.ContainsFunc(m.Value.items, func(item node) bool { return item.isText }) {
 			return true
 		}
 	}

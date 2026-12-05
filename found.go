@@ -4,62 +4,39 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// foundQuery names the hosts of a search row: the row's object and
-// per-host properties, and the value searched for. The value too, not the
-// row alone: for "10.3." the row is any /24 address on bond0.100, and
-// without it every host with such an address would be listed.
+// foundQuery names the hosts of a search row: the row's object. Not the
+// value searched for: the hosts of an object are those that sent it,
+// whatever led to it.
 type foundQuery struct {
 	Producer string
 	Kind     string
 	Object   node
-	PerHost  []string
-	Q        string
-	Match    match
 }
 
 // foundHost is a host that has what a row describes. Only what names it:
-// what it has of its own is in its records.
+// the rest is in its records.
 type foundHost struct {
 	MachineID string `json:"machine_id"`
 	Host      string `json:"host"`
 }
 
-// foundObject finds the row's object, and tells whether a value of the
-// object itself matched: then every host that has it is the row's.
-const foundObject = `
-SELECT o.id, EXISTS (SELECT 1 FROM object_values WHERE object_id = o.id AND %s)
-FROM objects o
-WHERE o.producer = $2 AND o.kind = $3 AND md5(o.obj::text) = md5($4::jsonb::text) AND o.per_host = $5`
-
-// foundHosts are the hosts of an object: all of them, or those with an
-// own value that matched. From the index of host_objects, which has the
-// hosts of an object side by side; the table has them a page apart.
+// foundHosts are the hosts of an object. From the index of host_objects,
+// which has the hosts of an object side by side; the table has them a
+// page apart.
 const foundHosts = `
 SELECT s.machine_id, s.host
-FROM host_objects h JOIN hosts s ON s.id = h.host_id
-WHERE h.object_id = $2
-  AND ($3 OR h.host_id IN (SELECT host_id FROM own_values WHERE object_id = $2 AND %s))
+FROM objects o JOIN host_objects h ON h.object_id = o.id JOIN hosts s ON s.id = h.host_id
+WHERE o.producer = $1 AND o.kind = $2 AND md5(o.obj::text) = md5($3::jsonb::text)
 ORDER BY s.host, s.machine_id`
 
 func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, error) {
-	var object int64
-	var whole bool
-	err := s.pool.QueryRow(ctx, fmt.Sprintf(foundObject, matchBy[f.Match]),
-		f.Q, f.Producer, f.Kind, f.Object.JSON(), orEmpty(f.PerHost)).Scan(&object, &whole)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(foundHosts, matchBy[f.Match]), f.Q, object, whole)
+	rows, err := s.pool.Query(ctx, foundHosts, f.Producer, f.Kind, f.Object.JSON())
 	if err != nil {
 		return nil, err
 	}
@@ -77,30 +54,15 @@ func (r searchRow) FoundURL() string {
 	v.Set("producer", r.Producer)
 	v.Set("kind", r.Kind)
 	v.Set("object", r.Object.JSON())
-	// As JSON, not joined by commas: a name may hold one.
-	names, _ := json.Marshal(orEmpty(r.PerHost))
-	v.Set("per_host", string(names))
-	v.Set("q", r.q)
-	v.Set("match", string(r.match))
 	return "/api/found?" + v.Encode()
 }
 
 func parseFoundQuery(v url.Values) (foundQuery, error) {
-	f := foundQuery{Producer: v.Get("producer"), Kind: v.Get("kind"), Q: v.Get("q")}
+	f := foundQuery{Producer: v.Get("producer"), Kind: v.Get("kind")}
 	var err error
-	f.Match, err = parseMatch(v.Get("match"))
-	if err != nil {
-		return f, err
-	}
-	if err := checkPart(f.Q, f.Match); err != nil {
-		return f, err
-	}
 	f.Object, err = parseNode([]byte(v.Get("object")))
-	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" || f.Q == "" {
-		return f, errors.New("producer, kind, object and q are required, as the found of a search row has them")
-	}
-	if err := json.Unmarshal([]byte(v.Get("per_host")), &f.PerHost); err != nil {
-		return f, errors.New("per_host is a list of names")
+	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" {
+		return f, errors.New("producer, kind and object are required, as the found of a search row has them")
 	}
 	return f, nil
 }
@@ -131,9 +93,6 @@ func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		Producer string          `json:"producer"`
 		Kind     string          `json:"kind"`
 		Object   json.RawMessage `json:"object"`
-		PerHost  []string        `json:"per_host"`
-		Q        string          `json:"q"`
-		Match    string          `json:"match"`
 		Hosts    []foundHost     `json:"hosts"`
-	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(f.PerHost), f.Q, string(f.Match), orEmpty(hosts)})
+	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(hosts)})
 }
