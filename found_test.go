@@ -30,7 +30,7 @@ func TestRowFoundByOwnValuesListsOnlyTheHostsWhoseValueMatched(t *testing.T) {
 	}
 }
 
-// getFound follows a search row to its hosts the way a client does, by its
+// mustFound follows a search row to its hosts the way a client does, by its
 // URL: what a row is goes through the query string.
 func mustFound(t *testing.T, h http.Handler, row searchRow) []foundHost {
 	t.Helper()

@@ -27,6 +27,10 @@ func TestAPartOfAValueTooShortToNarrowTheSearchIsRefused(t *testing.T) {
 		"/api/search?q=lo&match=prefix":   http.StatusBadRequest,
 		"/api/search?q=lo":                http.StatusOK,
 		"/api/search?q=lo0&match=prefix":  http.StatusOK,
+		"/api/hosts?host=no&match=prefix": http.StatusBadRequest,
+		"/api/hosts?host=no":              http.StatusOK,
+		`/api/found?producer=hostfacts&kind=net&object={"name":"lo"}&per_host=[]&q=lo&match=contains`: http.StatusBadRequest,
+		`/api/found?producer=hostfacts&kind=net&object={"name":"lo"}&per_host=[]&q=lo`:                http.StatusOK,
 	} {
 		resp := httptest.NewRecorder()
 		h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, url, nil))

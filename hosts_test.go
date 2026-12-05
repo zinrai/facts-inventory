@@ -1,6 +1,9 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -8,6 +11,9 @@ import (
 func TestHostsAreFoundByName(t *testing.T) {
 	h, s := mustHandler(t)
 	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
+	// A name after node01 in the order of names: a start of a name is not
+	// everything from it on.
+	mustPost(t, h, strings.Replace(line(hostB, "os", "2026-12-01T00:00:00Z", `{}`), "node01", "zeta01", 1))
 
 	for _, tc := range []struct {
 		name string
@@ -45,6 +51,18 @@ func TestOnlyHostsWithARecordGeneratedBeforeATimeAreAnswered(t *testing.T) {
 
 	if len(hosts) != 1 || hosts[0].MachineID != hostB {
 		t.Errorf("hosts with a record generated before 12-01 = %+v, want the one whose dpkg record is of 11-01 alone", hosts)
+	}
+}
+
+func TestHostOfWhichNoRecordIsKeptIsNotFound(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		resp := httptest.NewRecorder()
+		h.ServeHTTP(resp, httptest.NewRequest(method, "/api/hosts/"+hostA, nil))
+		if resp.Code != http.StatusNotFound {
+			t.Errorf("%s of a host that never sent = %d, want 404", method, resp.Code)
+		}
 	}
 }
 

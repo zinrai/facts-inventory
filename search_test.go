@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -136,6 +137,69 @@ func TestHostsWithoutPerHostNamedAreARowEach(t *testing.T) {
 
 	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 3 {
 		t.Errorf("rows = %+v, want a row for each host: nothing said their serials are their own", rows)
+	}
+}
+
+func TestHostThatPatchesOnePackageIsStillCountedOnceForThoseItKept(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"bash","version":"5.2"},{"name":"openssl","version":"3.0.1"}]}`))
+
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-02T00:00:00Z", `{"packages":[{"name":"bash","version":"5.2"},{"name":"openssl","version":"3.0.2"}]}`))
+
+	if rows := mustSearch(t, s, "bash", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("bash = %+v, want the one host, counted once", rows)
+	}
+}
+
+func TestHostWhoseOwnValueChangedIsFoundByTheNewOneAlone(t *testing.T) {
+	h, s := mustHandler(t)
+	system := `{"system":{"product":"PowerEdge R650","serial":%q}}`
+	mustPost(t, h, line(hostA, "dmi", "2026-12-01T00:00:00Z", fmt.Sprintf(system, "SN-OLD")))
+
+	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-02T00:00:00Z", `["serial"]`, fmt.Sprintf(system, "SN-OLD")))
+	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-03T00:00:00Z", `["serial"]`, fmt.Sprintf(system, "SN-NEW")))
+
+	if rows := mustSearch(t, s, "SN-OLD", matchIs); len(rows) != 0 {
+		t.Errorf("rows for the serial the host had = %+v, want none", rows)
+	}
+	if rows := mustSearch(t, s, "SN-NEW", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("rows for the serial the host has = %+v, want its one row", rows)
+	}
+}
+
+func TestObjectFoundByASharedValueAndByAnOwnValueIsOneRowOfAllItsHosts(t *testing.T) {
+	h, s := mustHandler(t)
+	for i := range 2 {
+		mustPost(t, h, lineOf(i+1, "net", `["address"]`, fmt.Sprintf(`{"interfaces":[{"name":"eth0","address":"eth0-%d"}]}`, i)))
+	}
+
+	rows := mustSearch(t, s, "eth0", matchPrefix)
+
+	if len(rows) != 1 || rows[0].Hosts != 2 {
+		t.Errorf("rows = %+v, want the interface once, with both hosts", rows)
+	}
+}
+
+func TestSearchStopsAtItsLimitAndTellsThatItWasCut(t *testing.T) {
+	h, _ := mustHandler(t)
+	var packages []string
+	for i := range searchLimit + 1 {
+		packages = append(packages, fmt.Sprintf(`{"name":"p%d","status":"installed"}`, i))
+	}
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[`+strings.Join(packages, ",")+`]}`))
+
+	var cut, whole struct {
+		Rows      []json.RawMessage `json:"rows"`
+		Truncated bool              `json:"truncated"`
+	}
+	mustDecode(t, get(t, h, "/api/search?q=installed"), &cut)
+	mustDecode(t, get(t, h, "/api/search?q=p7"), &whole)
+
+	if len(cut.Rows) != searchLimit || !cut.Truncated {
+		t.Errorf("search of %d objects = %d rows, truncated %v; want %d and told that it was cut", searchLimit+1, len(cut.Rows), cut.Truncated, searchLimit)
+	}
+	if len(whole.Rows) != 1 || whole.Truncated {
+		t.Errorf("search of one object = %d rows, truncated %v; want 1 and not cut", len(whole.Rows), whole.Truncated)
 	}
 }
 

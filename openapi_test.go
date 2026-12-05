@@ -125,7 +125,11 @@ func (d described) check(r *http.Request, answer *httptest.ResponseRecorder) {
 		d.t.Errorf("%s %s is not in openapi.yaml: %v", r.Method, r.URL, err)
 		return
 	}
-	d.asked[r.Method+" "+route.Path] = true
+	// Asked when it was answered, not when it was refused: a refusal
+	// shows nothing of what the operation answers.
+	if answer.Code < 300 {
+		d.asked[r.Method+" "+route.Path] = true
+	}
 	request := &openapi3filter.RequestValidationInput{
 		Request: r, PathParams: pathParams, Route: route,
 		// The body is the server's to check, line by line.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -193,6 +194,13 @@ func line(machineID, kind, generatedAt, data string) string {
 func perHostLine(machineID, kind, generatedAt, perHost, data string) string {
 	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","per_host":%s,"data":%s}`+"\n",
 		kind, machineID, generatedAt, perHost, data)
+}
+
+func mustDecode(t *testing.T, body string, v any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(body), v); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // lineOf is a line of a host by the number n, whose producer names the

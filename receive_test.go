@@ -21,10 +21,14 @@ func TestOlderRecordDoesNotReplaceNewer(t *testing.T) {
 	h, s := mustHandler(t)
 
 	mustPost(t, h, line(hostA, "dmi", "2026-12-02T00:00:00Z", `{"serial":"new"}`))
+	first := receivedAt(t, s, hostA)
 	mustPost(t, h, line(hostA, "dmi", "2026-12-01T00:00:00Z", `{"serial":"old"}`))
 
 	if got := latestLines(t, s, hostA); len(got) != 1 || !strings.Contains(got[0], "new") {
 		t.Errorf("latest = %q, want the newer record alone", got)
+	}
+	if again := receivedAt(t, s, hostA); !again.Equal(first) {
+		t.Errorf("received_at of the newer record = %v after the older arrived, want %v as before: it did not arrive again", again, first)
 	}
 }
 
