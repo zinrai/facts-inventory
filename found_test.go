@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -25,10 +25,8 @@ func TestRowFoundByOwnValuesListsOnlyTheHostsWhoseValueMatched(t *testing.T) {
 	if len(hosts) != 3 {
 		t.Errorf("hosts = %+v, want the 3 hosts in 10.3.", hosts)
 	}
-	for _, host := range hosts {
-		if !strings.HasPrefix(host.Own["address"], "10.3.") {
-			t.Errorf("host %s with %s listed for 10.3.", host.MachineID, host.Own["address"])
-		}
+	if names := []string{hosts[0].Host, hosts[1].Host, hosts[2].Host}; !slices.Equal(names, []string{"node02", "node04", "node06"}) {
+		t.Errorf("hosts = %v, want node02, node04 and node06, whose addresses start with 10.3.", names)
 	}
 }
 

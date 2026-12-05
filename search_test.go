@@ -72,8 +72,8 @@ func TestHostsThatDifferInWhatTheirRecordNamesPerHostAreOneRow(t *testing.T) {
 		t.Fatalf("rows = %+v, want one row of 3 hosts, without the serial each has its own of", rows)
 	}
 	hosts := mustFound(t, h, rows[0])
-	if len(hosts) != 3 || hosts[0].Own["serial"] != "SN0000" || hosts[2].Own["serial"] != "SN0002" {
-		t.Errorf("hosts = %+v, want all three by name, each with its own serial", hosts)
+	if len(hosts) != 3 || hosts[0].Host != "node01" || hosts[2].Host != "node03" {
+		t.Errorf("hosts = %+v, want all three by name", hosts)
 	}
 }
 
@@ -106,8 +106,8 @@ func TestHostWithTwoObjectsThatDifferPerHostIsCountedOnce(t *testing.T) {
 	if len(rows) != 1 || rows[0].Hosts != 3 {
 		t.Fatalf("rows = %+v, want one row of 3 hosts, each with two disks of the model", rows)
 	}
-	if hosts := mustFound(t, h, rows[0]); len(hosts) != 3 || hosts[0].Own["serial"] != "A0000, B0000" {
-		t.Errorf("hosts = %+v, want each host once, with the serials of both its disks", hosts)
+	if hosts := mustFound(t, h, rows[0]); len(hosts) != 3 {
+		t.Errorf("hosts = %+v, want each host once", hosts)
 	}
 	if rows := mustSearch(t, s, "0002", matchContains); len(rows) != 1 || rows[0].Hosts != 1 {
 		t.Errorf("rows for the serials with 0002 = %+v, want the one host that has both, once", rows)
@@ -136,6 +136,28 @@ func TestHostsWithoutPerHostNamedAreARowEach(t *testing.T) {
 
 	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 3 {
 		t.Errorf("rows = %+v, want a row for each host: nothing said their serials are their own", rows)
+	}
+}
+
+func TestValueTooLongToFindIsStoredAndTheRestOfItsObjectIsFound(t *testing.T) {
+	h, s := mustHandler(t)
+	long := strings.Repeat("0123456789abcdef", 400)
+	var disks []string
+	for i := range 200 {
+		disks = append(disks, fmt.Sprintf(`{"model":"ST16000","serial":"SER%04d-%s"}`, i, long[:40]))
+	}
+
+	mustPost(t, h, line(hostA, "x", "2026-12-01T00:00:00Z", `{"things":[{"name":"licence","text":"`+long+`"}]}`))
+	mustPost(t, h, perHostLine(hostA, "block", "2026-12-01T00:00:00Z", `["serial","note"]`, `{"devices":[`+strings.Join(disks, ",")+`,{"model":"ST16000","note":"`+long+`"}]}`))
+
+	if rows := mustSearch(t, s, "licence", matchIs); len(rows) != 1 {
+		t.Errorf("rows for the name beside the long text = %+v, want its object", rows)
+	}
+	if rows := mustSearch(t, s, long, matchIs); len(rows) != 0 {
+		t.Errorf("rows for the long text = %+v, want none: it is not findable", rows)
+	}
+	if rows := mustSearch(t, s, "SER0199-"+long[:40], matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("rows for the serial of the last of 200 disks = %+v, want the host", rows)
 	}
 }
 

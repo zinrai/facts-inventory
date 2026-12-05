@@ -81,8 +81,8 @@ together sends the newest of each.
 A record may name, in `per_host`, the properties in its `data` whose
 values every host has of its own, as hostfacts names `serial` and `uuid`
 for dmi. facts-inventory then keeps what the hosts have in common once,
-and each host's own values with the host: the servers of one model are one
-row of a search, not a row each. It takes the names as its producer gives
+and each host's own values apart: the servers of one model are one row of
+a search, not a row each. It takes the names as its producer gives
 them, and knows no kind.
 
 - `200`: every line was checked and the request stored, in one transaction.
@@ -148,11 +148,17 @@ is kept. A host that still sends is there again with its next records.
 
 `GET /api/search?q=VALUE[&match=prefix|contains]` is for the question that
 comes most often: which hosts have a vulnerable package, a kernel, a BIOS
-version, a disk model, a serial. It looks through every string value the
-hosts sent, of every producer and kind, for those equal to `q`, starting
-with it (`linux-image-` finds every kernel package) or containing it
-(`ssl` finds `openssl` and `libssl3`). Letters are compared as they are,
+version, a disk model, a serial. It looks through the string values in the
+`data` the hosts sent, of every producer and kind, for those equal to `q`,
+starting with it (`linux-image-` finds every kernel package) or containing
+it (`ssl` finds `openssl` and `libssl3`). Letters are compared as they are,
 upper case apart from lower.
+
+A value is found when it is a string, or a string in a list, that an
+object in `data` has as a property, and is at most 1024 bytes. A number, a
+truth value and a longer string are in the record and are not searched
+for; neither is what is beside `data`, as `host`, which `/api/hosts`
+finds.
 
 What starts with `q` is found through an index. What contains it is
 looked for in every value. For either, `q` has at least 3 characters, or
@@ -170,8 +176,9 @@ rows.
 
 A row's `found` is the URL of its hosts. Follow it as it is; what it is
 made of may change. `GET /api/found?...` answers the row again, with its
-`hosts` by name, each with its `own` values of the `per_host` properties:
-all of them, which is what hands the hosts to another tool.
+`hosts` by name, each by its `machine_id` and name: all of them, which is
+what hands the hosts to another tool. What each has of its own is in its
+records.
 
 A producer that names no `per_host` where hosts have values of their own
 gets a row for each host. Its records are found all the same; a search
@@ -221,10 +228,10 @@ from a record is derived when it arrives.
 - `objects`, `host_objects`, `object_values` and `own_values`: the search
   index. Every distinct object in the records that has a value of its own,
   once, without its `per_host` properties; how many hosts have it; which
-  host has which, with the host's own values; and the string values a
-  search finds them by. It is made again for a record when its data or
-  its `per_host` changes, and only then: hosts resend unchanged facts
-  every day.
+  host has which; and the string values a search finds them by, those the
+  hosts have in common and those each has of its own. It is made again for a
+  record when its data or its `per_host` changes, and only then: hosts
+  resend unchanged facts every day.
 
 Every request is stored in one transaction: a request that fails stores
 nothing, and the host sends it again on its next run. The requests about
@@ -233,9 +240,9 @@ one host take turns.
 `jsonb` cannot hold `\u0000`; a record with it in `data` is not stored, and
 the request fails with 500.
 
-A database that holds the tables of an earlier facts-inventory is refused
-on start. Give an empty one: the hosts send their records again, and it
-holds in a day what the other held.
+A database that holds the tables of a facts-inventory before this one kept
+the records as it does is refused on start. Give an empty one: the hosts
+send their records again, and it holds in a day what the other held.
 
 ## Development
 

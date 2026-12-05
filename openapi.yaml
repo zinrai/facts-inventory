@@ -169,8 +169,9 @@ paths:
     get:
       summary: What the hosts that have a value have in common.
       description: |-
-        Looks through every string value the hosts sent, of every producer
-        and kind.
+        Looks through the string values in the data the hosts sent, of
+        every producer and kind: the strings, and the strings in a list,
+        that an object has as a property, of at most 1024 bytes.
       parameters:
         - name: q
           in: query
@@ -377,8 +378,3 @@ components:
                 $ref: "#/components/schemas/MachineID"
               host:
                 type: string
-              own:
-                description: The host's values of the per_host properties, side by side when it has several such objects.
-                type: object
-                additionalProperties:
-                  type: string

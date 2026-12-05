@@ -11,6 +11,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// longestValue is the longest string value, in bytes, that is findable.
+// A longer one is kept in its record and is not searched for: a B-tree
+// entry holds about 2700 bytes, a record with a longer value could not be
+// stored at all, and nobody types a licence text into a search.
+const longestValue = 1024
+
 // insertObjects stores the objects not stored yet, with their string
 // values, a list's items included: lax mode unwraps a list.
 const insertObjects = `
@@ -23,6 +29,7 @@ WITH new AS (
 )
 INSERT INTO object_values (value, object_id)
 SELECT v #>> '{}', new.id FROM new, jsonb_path_query(new.obj, '$.* ? (@.type() == "string")') AS v
+WHERE octet_length(v #>> '{}') <= $5
 ON CONFLICT DO NOTHING`
 
 const objectIDs = `
@@ -39,10 +46,9 @@ SELECT h.object_id FROM host_objects h JOIN objects o ON o.id = h.object_id
 WHERE h.host_id = $1 AND o.producer = $2 AND o.kind = $3`
 
 const linkObjects = `
-INSERT INTO host_objects (host_id, object_id, own)
-SELECT $1, id, own::jsonb FROM unnest($2::bigint[], $3::text[]) AS t(id, own)
-ON CONFLICT (host_id, object_id) DO UPDATE SET own = EXCLUDED.own
-WHERE host_objects.own IS DISTINCT FROM EXCLUDED.own`
+INSERT INTO host_objects (host_id, object_id)
+SELECT $1, id FROM unnest($2::bigint[]) AS t(id)
+ON CONFLICT DO NOTHING`
 
 const insertOwnValues = `
 INSERT INTO own_values (value, object_id, host_id)
@@ -76,21 +82,11 @@ func compareKeys(a, b objectKey) int {
 		cmp.Compare(a.written, b.written), cmp.Compare(a.perHost, b.perHost))
 }
 
-// link is what a host has of an object: its own values of the object's
-// per-host properties, one for each such object of the host.
+// link is what a host has of an object: the string values of its own of
+// the object's per-host properties, of every such object of the host.
 type link struct {
 	object int64
-	own    []node
-}
-
-// ownJSON is the own values as host_objects keeps them, or nothing for an
-// object without per-host properties.
-func (l link) ownJSON() *string {
-	if len(l.own) == 0 {
-		return nil
-	}
-	text := node{kind: arrayNode, items: l.own}.JSON()
-	return &text
+	own    []string
 }
 
 // hostLinks is what a record gives its host, and gone what it takes away.
@@ -190,7 +186,7 @@ func storeObjects(ctx context.Context, tx pgx.Tx, changed []indexing) (map[objec
 		producers, kinds = append(producers, k.producer), append(kinds, k.kind)
 		written, perHost = append(written, k.written), append(perHost, k.perHost)
 	}
-	if _, err := tx.Exec(ctx, insertObjects, producers, kinds, written, perHost); err != nil {
+	if _, err := tx.Exec(ctx, insertObjects, producers, kinds, written, perHost, longestValue); err != nil {
 		return nil, err
 	}
 	ids, err := queryIDs(ctx, tx, objectIDs, producers, kinds, written, perHost)
@@ -219,9 +215,9 @@ func present(keys []objectKey) map[objectKey]bool {
 // objects the host did not have before. Two objects that differ only in
 // how they are written are one object, and one link.
 func linksOf(ctx context.Context, tx pgx.Tx, c indexing, ids map[objectKey]int64) (hostLinks, []int64, error) {
-	own := map[int64][]node{}
+	own := map[int64][]string{}
 	for i, k := range c.keys {
-		own[ids[k]] = append(own[ids[k]], c.objects[i].own...)
+		own[ids[k]] = append(own[ids[k]], findable(c.objects[i].own)...)
 	}
 	l := hostLinks{host: c.host}
 	for _, id := range slices.Sorted(maps.Keys(own)) {
@@ -282,17 +278,14 @@ func linkHost(ctx context.Context, tx pgx.Tx, l hostLinks) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM host_objects WHERE host_id = $1 AND object_id = ANY($2)`, l.host, l.gone); err != nil {
 		return err
 	}
-	var owns []*string
 	var values []string
 	var valueObjects []int64
 	for _, link := range l.links {
-		owns = append(owns, link.ownJSON())
-		texts := ownTexts(link.own)
-		values = append(values, texts...)
-		valueObjects = append(valueObjects, slices.Repeat([]int64{link.object}, len(texts))...)
+		values = append(values, link.own...)
+		valueObjects = append(valueObjects, slices.Repeat([]int64{link.object}, len(link.own))...)
 	}
 	ids := linkedIDs(l.links)
-	if _, err := tx.Exec(ctx, linkObjects, l.host, ids, owns); err != nil {
+	if _, err := tx.Exec(ctx, linkObjects, l.host, ids); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM own_values WHERE host_id = $1 AND object_id = ANY($2)`, l.host, ids); err != nil {
@@ -302,10 +295,11 @@ func linkHost(ctx context.Context, tx pgx.Tx, l hostLinks) error {
 	return err
 }
 
-func ownTexts(own []node) []string {
+// findable are the string values of a host's own that the search finds.
+func findable(own []node) []string {
 	var texts []string
 	for _, o := range own {
 		texts = append(texts, o.texts()...)
 	}
-	return texts
+	return slices.DeleteFunc(texts, func(text string) bool { return len(text) > longestValue })
 }

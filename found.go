@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -25,12 +24,11 @@ type foundQuery struct {
 	Match    match
 }
 
-// foundHost is a host that has what a row describes, with its own values
-// of the row's per-host properties.
+// foundHost is a host that has what a row describes. Only what names it:
+// what it has of its own is in its records.
 type foundHost struct {
-	MachineID string            `json:"machine_id"`
-	Host      string            `json:"host"`
-	Own       map[string]string `json:"own,omitempty"`
+	MachineID string `json:"machine_id"`
+	Host      string `json:"host"`
 }
 
 // foundObject finds the row's object, and tells whether a value of the
@@ -42,10 +40,9 @@ WHERE o.producer = $2 AND o.kind = $3 AND md5(o.obj::text) = md5($4::jsonb::text
 
 // foundHosts are the hosts of an object: all of them, or those with an
 // own value that matched. From the index of host_objects, which has the
-// hosts of an object side by side with their own values; the table has
-// them a page apart.
+// hosts of an object side by side; the table has them a page apart.
 const foundHosts = `
-SELECT s.machine_id, s.host, h.own
+SELECT s.machine_id, s.host
 FROM host_objects h JOIN hosts s ON s.id = h.host_id
 WHERE h.object_id = $2
   AND ($3 OR h.host_id IN (SELECT host_id FROM own_values WHERE object_id = $2 AND %s))
@@ -68,46 +65,9 @@ func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, erro
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (foundHost, error) {
 		var h foundHost
-		var own []map[string]any
-		err := row.Scan(&h.MachineID, &h.Host, &own)
-		h.Own = ownValues(own, f.PerHost)
+		err := row.Scan(&h.MachineID, &h.Host)
 		return h, err
 	})
-}
-
-// ownValues are a host's values of the per-host properties. A host with
-// several such objects, as two disks of one model, has them side by side.
-func ownValues(own []map[string]any, keys []string) map[string]string {
-	if len(keys) == 0 {
-		return nil
-	}
-	values := map[string]string{}
-	for _, k := range keys {
-		values[k] = strings.Join(valuesOf(own, k), ", ")
-	}
-	return values
-}
-
-func valuesOf(own []map[string]any, key string) []string {
-	var values []string
-	for _, o := range own {
-		values = append(values, ownText(o[key])...)
-	}
-	return values
-}
-
-// ownText is a value as text, or nothing for a property the object had
-// not.
-func ownText(v any) []string {
-	switch v := v.(type) {
-	case nil:
-		return nil
-	case string:
-		return []string{v}
-	default:
-		b, _ := json.Marshal(v)
-		return []string{string(b)}
-	}
 }
 
 // FoundURL names the row's hosts: what a row is goes through the query

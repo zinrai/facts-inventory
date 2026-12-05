@@ -65,26 +65,27 @@ CREATE TABLE IF NOT EXISTS objects (
 -- A hash, not obj itself: a B-tree entry cannot hold a large object.
 CREATE UNIQUE INDEX IF NOT EXISTS objects_key ON objects (producer, kind, md5(obj::text), per_host);
 
--- Which host has which object. own is the host's values of the object's
--- per_host properties, a list as a host may have several such objects: two disks
--- of one model. host_objects_object answers the hosts of an object, with
--- their own values, without reading the table: its rows lie host by host,
--- and those of one object are one page each.
+-- Which host has which object. host_objects_object answers the hosts of
+-- an object without reading the table: its rows lie host by host, and
+-- those of one object are one page each. What a host has of its own of an
+-- object is not here but in own_values, a row a value: a host with a
+-- hundred disks of one model has two hundred, which one row of an index
+-- would not hold.
 CREATE TABLE IF NOT EXISTS host_objects (
     host_id   bigint NOT NULL REFERENCES hosts ON DELETE CASCADE,
     object_id bigint NOT NULL REFERENCES objects,
-    own       jsonb,
     PRIMARY KEY (host_id, object_id)
 );
 
-CREATE INDEX IF NOT EXISTS host_objects_object ON host_objects (object_id, host_id) INCLUDE (own);
+CREATE INDEX IF NOT EXISTS host_objects_object ON host_objects (object_id, host_id);
 
 -- Every string value of an object, a list's items included, to find
 -- objects by value through a B-tree rather than by reading each object.
+-- Not the values over 1024 bytes: a B-tree entry does not hold them.
 -- COLLATE "C": a prefix is then a range of the index.
 CREATE TABLE IF NOT EXISTS object_values (
     value     text COLLATE "C" NOT NULL,
-    object_id bigint NOT NULL REFERENCES objects ON DELETE CASCADE,
+    object_id bigint NOT NULL REFERENCES objects,
     PRIMARY KEY (object_id, value)
 );
 
