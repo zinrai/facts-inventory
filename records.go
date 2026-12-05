@@ -21,18 +21,36 @@ func (f recordFilter) named() bool {
 	return f.machineID != "" || (f.producer != "" && f.kind != "")
 }
 
-// everyHost tells whether the records asked for are those of every host.
 func (f recordFilter) everyHost() bool {
 	return f.machineID == ""
+}
+
+// The records of one host, and those of one kind of every host. Two
+// queries, not one with a condition for each case: PostgreSQL plans a
+// prepared query once for every value, and "machine_id is not asked for,
+// or is this one" reads every record to find those of one host.
+const (
+	recordsOfHost = `
+SELECT l.line FROM latest l JOIN hosts s ON s.id = l.host_id
+WHERE s.machine_id = $3 AND ($1 = '' OR l.producer = $1) AND ($2 = '' OR l.kind = $2)
+ORDER BY l.producer, l.kind`
+	recordsOfKind = `
+SELECT l.line FROM latest l JOIN hosts s ON s.id = l.host_id
+WHERE l.producer = $1 AND l.kind = $2 AND $3 = ''
+ORDER BY s.machine_id`
+)
+
+func (f recordFilter) query() string {
+	if f.everyHost() {
+		return recordsOfKind
+	}
+	return recordsOfHost
 }
 
 // writeRecords writes the latest records as received, one a line, row by
 // row: every record of thousands of hosts does not fit in memory.
 func (s *store) writeRecords(ctx context.Context, w io.Writer, f recordFilter) error {
-	rows, err := s.pool.Query(ctx, `
-SELECT l.line FROM latest l JOIN hosts s ON s.id = l.host_id
-WHERE ($1 = '' OR l.producer = $1) AND ($2 = '' OR l.kind = $2) AND ($3 = '' OR s.machine_id = $3)
-ORDER BY s.machine_id, l.producer, l.kind`, f.producer, f.kind, f.machineID)
+	rows, err := s.pool.Query(ctx, f.query(), f.producer, f.kind, f.machineID)
 	if err != nil {
 		return err
 	}
@@ -66,7 +84,7 @@ func getRecords(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	}
 	defer scans.leave(isScan)
 	w.Header().Set("Content-Type", "application/jsonl")
-	if err := s.writeRecords(r.Context(), w, f); err != nil {
+	if err := s.writeRecords(r.Context(), unstalled{w}, f); err != nil {
 		log.Printf("reading records: %v", err)
 		// Aborted, not answered with 500: lines may be sent already, and a
 		// body that only ends early would pass for every record there is.

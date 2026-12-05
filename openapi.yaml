@@ -7,7 +7,7 @@ info:
     property keep their meaning. A client ignores the properties it does
     not know.
 
-    A status other than 200 comes with a text for a person, not for a
+    A status of 400 or above comes with a text for a person, not for a
     client to read.
   license:
     name: MIT

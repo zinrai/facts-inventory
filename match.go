@@ -41,7 +41,7 @@ const shortestPart = 3
 
 func checkPart(q string, m match) error {
 	if m != matchIs && utf8.RuneCountInString(q) < shortestPart {
-		return fmt.Errorf("q is shorter than %d characters: too short to search for what starts with it or contains it", shortestPart)
+		return fmt.Errorf("%q is shorter than %d characters: too short to search for what starts with it or contains it", q, shortestPart)
 	}
 	return nil
 }

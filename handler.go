@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 )
 
 // newHandler serves the API, and no pages: a page is one of its clients,
@@ -45,9 +46,28 @@ func orEmpty[T any](list []T) []T {
 	return list
 }
 
+// stall is how long a client may take to read what is written to it. One
+// that reads no more would otherwise hold its connection to the database,
+// and a scan its place, until it goes away.
+const stall = 30 * time.Second
+
+// unstalled writes to a client and gives up on one that stalls. For each
+// write, not for the answer as a whole: the records of every host take
+// minutes to send to a client that reads them steadily.
+type unstalled struct {
+	w http.ResponseWriter
+}
+
+func (u unstalled) Write(p []byte) (int, error) {
+	// The error is of a writer that has no deadline to set, as a test's:
+	// it is written to all the same.
+	http.NewResponseController(u.w).SetWriteDeadline(time.Now().Add(stall))
+	return u.w.Write(p)
+}
+
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(unstalled{w}).Encode(v)
 }
 
 func serverError(w http.ResponseWriter, doing string, err error) {

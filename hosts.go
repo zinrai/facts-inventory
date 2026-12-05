@@ -190,6 +190,9 @@ func parseHostsAsked(q url.Values) (hostsAsked, error) {
 	if asked.match, err = parseMatch(q.Get("match")); err != nil {
 		return asked, err
 	}
+	if err := checkPart(asked.name, asked.match); asked.name != "" && err != nil {
+		return asked, err
+	}
 	if asked.name == "" && q.Get("oldest_before") == "" {
 		// Every host is not given out: nothing is known that needs them
 		// all, and what asks for them means some of them.
@@ -211,7 +214,7 @@ func getHost(w http.ResponseWriter, r *http.Request, s *store) {
 	machineID := r.PathValue("machine_id")
 	h, err := s.host(r.Context(), machineID)
 	if errors.Is(err, errNoHost) {
-		http.NotFound(w, r)
+		http.Error(w, "no record of the host is kept", http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -227,7 +230,7 @@ func deleteHost(w http.ResponseWriter, r *http.Request, s *store) {
 	machineID := r.PathValue("machine_id")
 	err := s.removeHost(r.Context(), machineID)
 	if errors.Is(err, errNoHost) {
-		http.NotFound(w, r)
+		http.Error(w, "no record of the host is kept", http.StatusNotFound)
 		return
 	}
 	if err != nil {

@@ -57,12 +57,15 @@ facts-inventory speaks plain HTTP, with no TLS, authentication or
 authorization. Listen on a loopback or
 private address and put a proxy in front for those, such as nginx or a
 Kubernetes Ingress. Whoever can reach `POST /api/records` can write the
-records of any `machine_id`, so let through only the hosts. Let the proxy
-pass a body of up to 32 MiB: nginx refuses one over 1 MiB by default
-(`client_max_body_size`).
+records of any `machine_id`, and whoever can reach
+`DELETE /api/hosts/MACHINE_ID` can delete any host: let the hosts through
+to `POST /api/records` alone, and to the rest those who read and those
+who may delete. Let the proxy pass a body of up to 32 MiB: nginx refuses
+one over 1 MiB by default (`client_max_body_size`).
 
-facts-inventory stops on SIGINT or SIGTERM after the requests in flight
-finish.
+facts-inventory stops on SIGINT or SIGTERM, after the requests in flight
+finish or after 30 seconds, whichever comes first. A client that stops
+reading an answer for 30 seconds is cut off.
 
 ## Receiving
 
@@ -124,16 +127,19 @@ connection is closed without the end of the body.
 
 `GET /api/hosts?host=NAME[&match=prefix|contains]` answers the hosts of
 that name as JSON, by name, or with `match` those whose name starts with it
-or contains it. Each comes with when it last sent and its `oldest_record`,
-the one generated longest ago.
+or contains it, a part of at least 3 characters as in the search. Each
+comes with when it last sent and its `oldest_record`, the one generated
+longest ago.
 
 `GET /api/hosts?oldest_before=TIME`, a time as in RFC 3339, answers the
 hosts whose `oldest_record` was generated before it, the oldest first:
 those that send no more, and those with a producer that no longer
 generates its record.
 
-One of `host` and `oldest_before` is required: the hosts are not given out
-all at once, and neither are the records. What needs every host asks for
+One of `host` and `oldest_before` is required: nothing answers every host
+without being asked for some of them, and neither are the records given
+out all at once. The hosts that are answered are answered all, however
+many a part of a name or a time takes in. What needs every host asks for
 the kind of record it reads, as `?producer=hostfacts&kind=os`.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
