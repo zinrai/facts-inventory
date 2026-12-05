@@ -15,7 +15,7 @@ services:
 
   facts-inventory:
     build: .
-    command: ["-listen", "0.0.0.0:8080", "-database", "postgres://facts@postgres/facts"]
+    command: ["-listen", "0.0.0.0:8080", "-database", "postgres://facts@postgres/facts", "-max-connections", "4", "-max-scans", "2"]
     environment:
       PGPASSWORD: facts
     ports:

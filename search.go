@@ -93,7 +93,7 @@ func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, boo
 // getSearch answers what the hosts that have a value have in common:
 // GET /api/search?q=VALUE[&match=prefix|contains]. A row's found is the URL of its
 // hosts, for a client to follow as it is: what makes a row may change.
-func getSearch(w http.ResponseWriter, r *http.Request, s *store) {
+func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
 		http.Error(w, "q is required", http.StatusBadRequest)
@@ -108,6 +108,12 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	isScan := m != matchIs
+	if !scans.enter(isScan) {
+		busy(w)
+		return
+	}
+	defer scans.leave(isScan)
 	rows, truncated, err := s.search(r.Context(), q, m)
 	if err != nil {
 		serverError(w, "searching", err)

@@ -34,8 +34,20 @@ func TestMain(m *testing.M) {
 // is held to openapi.yaml.
 func mustHandler(t *testing.T) (described, *store) {
 	t.Helper()
+	h, s, _ := mustHandlerOfScans(t)
+	return h, s
+}
+
+// mustHandlerOfScans is mustHandler with the scans it serves, for a test
+// to take their places.
+func mustHandlerOfScans(t *testing.T) (described, *store, scans) {
+	t.Helper()
 	s := mustOpen(t, mustSchema(t))
-	return described{t: t, h: newHandler(s), asked: map[string]bool{}}, s
+	scans, err := newScans(testMaxScans, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return described{t: t, h: newHandler(s, scans), asked: map[string]bool{}}, s, scans
 }
 
 // mustSchema makes a schema of the test's own and returns how to connect
@@ -74,6 +86,9 @@ func mustSchema(t *testing.T) *pgxpool.Config {
 	config.ConnConfig.RuntimeParams["application_name"] = schema
 	return config
 }
+
+// testMaxScans is how many scans a test's handler serves at once.
+const testMaxScans = 2
 
 func mustOpen(t *testing.T, config *pgxpool.Config) *store {
 	t.Helper()

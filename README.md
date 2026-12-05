@@ -26,7 +26,9 @@ Download a package or the binary from
 ## Usage
 
 ```bash
-$ facts-inventory -listen 127.0.0.1:8080 -database postgres://facts@db.example.com/facts
+$ facts-inventory -listen 127.0.0.1:8080 \
+    -database postgres://facts@db.example.com/facts \
+    -max-connections 10 -max-scans 4
 ```
 
 Print the version:
@@ -38,7 +40,18 @@ $ facts-inventory -version
 - `-database URL` (required): the PostgreSQL database, as a URL or as
   `key=value` pairs. Leave the password out of it, where every user can read
   it in the process list, and put it in `~/.pgpass` of the user
-  facts-inventory runs as.
+  facts-inventory runs as. `pool_max_conns` is not said in it:
+  `-max-connections` says it.
+- `-max-connections N` (required): how many connections to the PostgreSQL
+  this process takes at most.
+- `-max-scans N` (required): how many scans this process serves at once,
+  at least 1 and fewer than `-max-connections`; see [Scans](#scans).
+
+Neither number has a default: several facts-inventory share one
+PostgreSQL, and what it is sized for is known to whoever runs them. With
+R of them running, the PostgreSQL gets up to `R x -max-connections`
+connections, which must fit in its `max_connections`, and serves up to
+`R x -max-scans` scans at once.
 
 facts-inventory speaks plain HTTP, with no TLS, authentication or
 authorization. Listen on a loopback or
@@ -175,6 +188,21 @@ ago points at a producer, one that stopped arriving at the host or what
 sends its records. Delete a host that is gone with
 `DELETE /api/hosts/MACHINE_ID`, not with SQL: the tables count on each
 other.
+
+### Scans
+
+A scan is a request that reads a range of what is kept, or all of it, not
+one thing by its key: the records of a kind, the hosts and the search by
+a part of a name or value or by a time, and the hosts of a search row. A
+request by a `machine_id`, a whole name or a whole value is none.
+
+`-max-scans` of them are served at once. One more is answered `503` at
+once, with `Retry-After`, and is to be asked again: nothing is wrong with
+it. It is not kept waiting, so that whatever is pressed many times over,
+a request for one host, an exact search and the records arriving are
+served meanwhile, by the connections the scans leave.
+
+The bound is of one process. No process knows of the scans of another.
 
 ## Data
 

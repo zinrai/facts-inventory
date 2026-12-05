@@ -11,16 +11,16 @@ import (
 // authentication or authorization: a proxy in front does them, and renews
 // certificates and checks credentials better than a handler of its own
 // would.
-func newHandler(s *store) http.Handler {
+func newHandler(s *store, scans scans) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/records", func(w http.ResponseWriter, r *http.Request) {
 		postRecords(w, r, s)
 	})
 	mux.HandleFunc("GET /api/records", func(w http.ResponseWriter, r *http.Request) {
-		getRecords(w, r, s)
+		getRecords(w, r, s, scans)
 	})
 	mux.HandleFunc("GET /api/hosts", func(w http.ResponseWriter, r *http.Request) {
-		getHosts(w, r, s)
+		getHosts(w, r, s, scans)
 	})
 	mux.HandleFunc("GET /api/hosts/{machine_id}", func(w http.ResponseWriter, r *http.Request) {
 		getHost(w, r, s)
@@ -29,10 +29,10 @@ func newHandler(s *store) http.Handler {
 		deleteHost(w, r, s)
 	})
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
-		getSearch(w, r, s)
+		getSearch(w, r, s, scans)
 	})
 	mux.HandleFunc("GET /api/found", func(w http.ResponseWriter, r *http.Request) {
-		getFound(w, r, s)
+		getFound(w, r, s, scans)
 	})
 	return mux
 }

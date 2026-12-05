@@ -67,6 +67,12 @@ type hostsAsked struct {
 	before time.Time
 }
 
+// byPart tells whether the hosts asked for are named by less than a
+// whole name: by a part of it, or by a time alone.
+func (asked hostsAsked) byPart() bool {
+	return asked.name == "" || asked.match != matchIs
+}
+
 func (s *store) hosts(ctx context.Context, asked hostsAsked) ([]hostSummary, error) {
 	byName := anyHost
 	if asked.name != "" {
@@ -158,12 +164,18 @@ func (s *store) removeHost(ctx context.Context, machineID string) error {
 
 // getHosts answers the hosts:
 // GET /api/hosts?host=NAME[&match=prefix|contains] or ?oldest_before=TIME.
-func getHosts(w http.ResponseWriter, r *http.Request, s *store) {
+func getHosts(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	isScan := asked.byPart()
+	if !scans.enter(isScan) {
+		busy(w)
+		return
+	}
+	defer scans.leave(isScan)
 	hosts, err := s.hosts(r.Context(), asked)
 	if err != nil {
 		serverError(w, "listing hosts", err)

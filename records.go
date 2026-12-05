@@ -21,6 +21,11 @@ func (f recordFilter) named() bool {
 	return f.machineID != "" || (f.producer != "" && f.kind != "")
 }
 
+// everyHost tells whether the records asked for are those of every host.
+func (f recordFilter) everyHost() bool {
+	return f.machineID == ""
+}
+
 // writeRecords writes the latest records as received, one a line, row by
 // row: every record of thousands of hosts does not fit in memory.
 func (s *store) writeRecords(ctx context.Context, w io.Writer, f recordFilter) error {
@@ -47,13 +52,19 @@ ORDER BY s.machine_id, l.producer, l.kind`, f.producer, f.kind, f.machineID)
 // getRecords answers the latest records as received, one a line:
 // GET /api/records?machine_id=ID or ?producer=P&kind=K. What it sends is
 // what record.schema.json describes, so a client needs no other format.
-func getRecords(w http.ResponseWriter, r *http.Request, s *store) {
+func getRecords(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	q := r.URL.Query()
 	f := recordFilter{q.Get("producer"), q.Get("kind"), q.Get("machine_id")}
 	if !f.named() {
 		http.Error(w, "machine_id, or producer and kind, is required", http.StatusBadRequest)
 		return
 	}
+	isScan := f.everyHost()
+	if !scans.enter(isScan) {
+		busy(w)
+		return
+	}
+	defer scans.leave(isScan)
 	w.Header().Set("Content-Type", "application/jsonl")
 	if err := s.writeRecords(r.Context(), w, f); err != nil {
 		log.Printf("reading records: %v", err)

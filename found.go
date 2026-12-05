@@ -148,12 +148,20 @@ func parseFoundQuery(v url.Values) (foundQuery, error) {
 // getFound answers the hosts a search row describes, as its found URL
 // names them, with the row itself: a client shows it without reading the
 // URL it followed.
-func getFound(w http.ResponseWriter, r *http.Request, s *store) {
+func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	f, err := parseFoundQuery(r.URL.Query())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// A scan whatever the row: how many hosts it has is not known before
+	// they are read.
+	const isScan = true
+	if !scans.enter(isScan) {
+		busy(w)
+		return
+	}
+	defer scans.leave(isScan)
 	hosts, err := s.foundHosts(r.Context(), f)
 	if err != nil {
 		serverError(w, "reading hosts", err)

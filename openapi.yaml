@@ -72,6 +72,8 @@ paths:
                 $ref: record.schema.json
         "400":
           $ref: "#/components/responses/Refused"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/hosts:
     get:
       summary: The hosts of a name, or those with a record generated before a time.
@@ -111,6 +113,8 @@ paths:
           $ref: "#/components/responses/Refused"
         "500":
           $ref: "#/components/responses/Failed"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/hosts/{machine_id}:
     get:
       summary: When each record of a host was generated and received.
@@ -190,6 +194,8 @@ paths:
           $ref: "#/components/responses/Refused"
         "500":
           $ref: "#/components/responses/Failed"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/found:
     get:
       summary: The hosts of a search row.
@@ -207,6 +213,8 @@ paths:
           $ref: "#/components/responses/Refused"
         "500":
           $ref: "#/components/responses/Failed"
+        "503":
+          $ref: "#/components/responses/Busy"
 components:
   responses:
     Refused:
@@ -217,6 +225,22 @@ components:
             type: string
     Failed:
       description: Reading or storing failed, and nothing was stored.
+      content:
+        text/plain:
+          schema:
+            type: string
+    Busy:
+      description: >-
+        Not served: as many scans as are served at once are being served.
+        A scan reads a range of what is kept, or all of it: the records of
+        a kind, the hosts and the search by a part of a name or value or
+        by a time, and the hosts of a search row. Nothing is wrong with
+        the request; ask again.
+      headers:
+        Retry-After:
+          description: Seconds to wait before asking again.
+          schema:
+            type: integer
       content:
         text/plain:
           schema:
