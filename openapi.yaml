@@ -89,7 +89,7 @@ paths:
             type: string
         - name: match
           in: query
-          description: With prefix, the hosts whose name starts with host; with contains, those whose name contains it.
+          description: With prefix, the hosts whose name starts with host, which then has at least 3 characters.
           schema:
             $ref: "#/components/schemas/Match"
         - name: oldest_before
@@ -183,8 +183,8 @@ paths:
         - name: match
           in: query
           description: >-
-            With prefix, the values that start with q; with contains, those
-            that contain it. For either, q has at least 3 characters.
+            With prefix, the values that start with q, which then has at
+            least 3 characters.
           schema:
             $ref: "#/components/schemas/Match"
       responses:
@@ -237,8 +237,8 @@ components:
       description: >-
         Not served: as many scans as are served at once are being served.
         A scan reads a range of what is kept, or all of it: the records of
-        a kind, the hosts and the search by a part of a name or value or
-        by a time, and the hosts of a search row. Nothing is wrong with
+        a kind, the hosts and the search by the start of a name or value
+        or by a time, and the hosts of a search row. Nothing is wrong with
         the request; ask again.
       headers:
         Retry-After:
@@ -252,7 +252,7 @@ components:
   schemas:
     Match:
       type: string
-      enum: [is, prefix, contains]
+      enum: [is, prefix]
       default: is
     MachineID:
       type: string

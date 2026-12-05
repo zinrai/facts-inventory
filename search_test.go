@@ -18,7 +18,7 @@ func TestSearchFindsAnObjectAndCountsItsHosts(t *testing.T) {
 	for _, tc := range []struct {
 		q string
 		m match
-	}{{"openssl", matchIs}, {"open", matchPrefix}, {"pens", matchContains}} {
+	}{{"openssl", matchIs}, {"open", matchPrefix}} {
 		matches := mustSearch(t, s, tc.q, tc.m)
 		if len(matches) != 1 || matches[0].Hosts != 2 || matches[0].Object.Get("version").Text() != "3.0.1" {
 			t.Fatalf("search %q (%s) = %+v, want openssl 3.0.1 on 2 hosts", tc.q, tc.m, matches)
@@ -29,14 +29,14 @@ func TestSearchFindsAnObjectAndCountsItsHosts(t *testing.T) {
 	}
 }
 
-func TestWhatLIKEReadsAsAWildcardIsSearchedForAsItIsTyped(t *testing.T) {
+func TestAStartIsSearchedForAsItIsTyped(t *testing.T) {
 	h, s := mustHandler(t)
 	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"lib_100%"},{"name":"libx1000"}]}`))
 
-	for _, q := range []string{"b_1", "0%", "%"} {
-		matches := mustSearch(t, s, q, matchContains)
+	for _, q := range []string{"lib_", "lib_100%"} {
+		matches := mustSearch(t, s, q, matchPrefix)
 		if len(matches) != 1 || matches[0].Object.Get("name").Text() != "lib_100%" {
-			t.Errorf("search for what contains %q = %+v, want lib_100%% alone", q, matches)
+			t.Errorf("search for what starts with %q = %+v, want lib_100%% alone", q, matches)
 		}
 	}
 }
@@ -98,7 +98,7 @@ func TestHostIsFoundByAValueOfItsOwn(t *testing.T) {
 func TestHostWithTwoObjectsThatDifferPerHostIsCountedOnce(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 3 {
-		disks := fmt.Sprintf(`{"disks":[{"model":"MZ7L3480","serial":"A%04d"},{"model":"MZ7L3480","serial":"B%04d"}]}`, i, i)
+		disks := fmt.Sprintf(`{"disks":[{"model":"MZ7L3480","serial":"S%04d-A"},{"model":"MZ7L3480","serial":"S%04d-B"}]}`, i, i)
 		mustPost(t, h, lineOf(i+1, "block", `["serial"]`, disks))
 	}
 
@@ -110,8 +110,8 @@ func TestHostWithTwoObjectsThatDifferPerHostIsCountedOnce(t *testing.T) {
 	if hosts := mustFound(t, h, rows[0]); len(hosts) != 3 {
 		t.Errorf("hosts = %+v, want each host once", hosts)
 	}
-	if rows := mustSearch(t, s, "0002", matchContains); len(rows) != 1 || rows[0].Hosts != 1 {
-		t.Errorf("rows for the serials with 0002 = %+v, want the one host that has both, once", rows)
+	if rows := mustSearch(t, s, "S0002", matchPrefix); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("rows for the serials that start with S0002 = %+v, want the one host that has both, once", rows)
 	}
 }
 

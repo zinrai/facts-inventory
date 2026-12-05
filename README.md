@@ -125,11 +125,10 @@ connection is closed without the end of the body.
 
 ### Hosts
 
-`GET /api/hosts?host=NAME[&match=prefix|contains]` answers the hosts of
-that name as JSON, by name, or with `match` those whose name starts with it
-or contains it, a part of at least 3 characters as in the search. Each
-comes with when it last sent and its `oldest_record`, the one generated
-longest ago.
+`GET /api/hosts?host=NAME[&match=prefix]` answers the hosts of that name
+as JSON, by name, or with `match=prefix` those whose name starts with it,
+a start of at least 3 characters as in the search. Each comes with when
+it last sent and its `oldest_record`, the one generated longest ago.
 
 `GET /api/hosts?oldest_before=TIME`, a time as in RFC 3339, answers the
 hosts whose `oldest_record` was generated before it, the oldest first:
@@ -139,7 +138,7 @@ generates its record.
 One of `host` and `oldest_before` is required: nothing answers every host
 without being asked for some of them, and neither are the records given
 out all at once. The hosts that are answered are answered all, however
-many a part of a name or a time takes in. What needs every host asks for
+many the start of a name or a time takes in. What needs every host asks for
 the kind of record it reads, as `?producer=hostfacts&kind=os`.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
@@ -152,13 +151,13 @@ is kept. A host that still sends is there again with its next records.
 
 ### Search
 
-`GET /api/search?q=VALUE[&match=prefix|contains]` is for the question that
-comes most often: which hosts have a vulnerable package, a kernel, a BIOS
+`GET /api/search?q=VALUE[&match=prefix]` is for the question that comes
+most often: which hosts have a vulnerable package, a kernel, a BIOS
 version, a disk model, a serial. It looks through the string values in the
-`data` the hosts sent, of every producer and kind, for those equal to `q`,
-starting with it (`linux-image-` finds every kernel package) or containing
-it (`ssl` finds `openssl` and `libssl3`). Letters are compared as they are,
-upper case apart from lower.
+`data` the hosts sent, of every producer and kind, for those equal to `q`
+or, with `match=prefix`, starting with it (`linux-image-` finds every
+kernel package). Letters are compared as they are, upper case apart from
+lower.
 
 A value is found when it is a string, or a string in a list, that an
 object in `data` has as a property, and is at most 1024 bytes. A number, a
@@ -166,9 +165,11 @@ truth value and a longer string are in the record and are not searched
 for; neither is what is beside `data`, as `host`, which `/api/hosts`
 finds.
 
-What starts with `q` is found through an index. What contains it is
-looked for in every value. For either, `q` has at least 3 characters, or
-the answer is `400`: fewer are in the values of nearly every object.
+With `match=prefix`, `q` has at least 3 characters, or the answer is
+`400`: fewer start the values of a great many objects. Nothing searches
+for what contains `q`: no index answers that, and reading every value
+takes longer with every host. What is known by its middle alone is looked
+for in the records.
 
 The answer has `rows`, by producer and kind. Each row is an `object` the
 hosts sent, such as one package at one version, with how many `hosts` have
@@ -209,7 +210,7 @@ other.
 
 A scan is a request that reads a range of what is kept, or all of it, not
 one thing by its key: the records of a kind, the hosts and the search by
-a part of a name or value or by a time, and the hosts of a search row. A
+the start of a name or value or by a time, and the hosts of a search row. A
 request by a `machine_id`, a whole name or a whole value is none.
 
 `-max-scans` of them are served at once. One more is answered `503` at

@@ -79,7 +79,7 @@ func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, boo
 }
 
 // getSearch answers what the hosts that have a value have in common:
-// GET /api/search?q=VALUE[&match=prefix|contains]. A row's found is the URL of its
+// GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
 // hosts, for a client to follow as it is: what makes a row may change.
 func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))

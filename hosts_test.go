@@ -19,7 +19,7 @@ func TestHostsAreFoundByName(t *testing.T) {
 		name string
 		m    match
 		want int
-	}{{"node01", matchIs, 1}, {"node", matchIs, 0}, {"node", matchPrefix, 1}, {"ode", matchPrefix, 0}, {"ode", matchContains, 1}} {
+	}{{"node01", matchIs, 1}, {"node", matchIs, 0}, {"node", matchPrefix, 1}, {"ode", matchPrefix, 0}} {
 		hosts := mustHosts(t, s, hostsAsked{name: tc.name, match: tc.m})
 		if len(hosts) != tc.want {
 			t.Errorf("hosts whose name %s %q = %+v, want %d of node01", tc.m, tc.name, hosts, tc.want)

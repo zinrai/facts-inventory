@@ -7,8 +7,8 @@ import (
 
 // scans are the scans being served: the requests that read a range of
 // what is kept or all of it, not one thing by its key. Those are the hosts
-// of a search row, the records of a kind, and hosts and values by a part
-// of them or by a time. A person presses what leads to them as often as
+// of a search row, the records of a kind, and hosts and values by the
+// start of them or by a time. A person presses what leads to them as often as
 // it is there to press, and without a bound they take every connection
 // to the database while a request for one host waits.
 type scans chan struct{}

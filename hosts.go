@@ -40,9 +40,8 @@ ORDER BY %s`
 const anyHost = `$1 = ''`
 
 var hostsBy = map[match]string{
-	matchIs:       `host = $1`,
-	matchPrefix:   `host >= $1 AND host < $1 || chr(1114111)`,
-	matchContains: `host LIKE ` + likeContaining,
+	matchIs:     `host = $1`,
+	matchPrefix: `host >= $1 AND host < $1 || chr(1114111)`,
 }
 
 // Hosts by when their oldest record was generated: of any age, by name,
@@ -68,7 +67,7 @@ type hostsAsked struct {
 }
 
 // byPart tells whether the hosts asked for are named by less than a
-// whole name: by a part of it, or by a time alone.
+// whole name: by the start of it, or by a time alone.
 func (asked hostsAsked) byPart() bool {
 	return asked.name == "" || asked.match != matchIs
 }
@@ -163,7 +162,7 @@ func (s *store) removeHost(ctx context.Context, machineID string) error {
 }
 
 // getHosts answers the hosts:
-// GET /api/hosts?host=NAME[&match=prefix|contains] or ?oldest_before=TIME.
+// GET /api/hosts?host=NAME[&match=prefix] or ?oldest_before=TIME.
 func getHosts(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
