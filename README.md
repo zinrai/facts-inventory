@@ -8,10 +8,10 @@ them over HTTP. It has no pages:
 and whatever hands the records to another system is one more client of the
 same API.
 
-It checks every line against hostfacts'
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
-and treats records the same way whatever their kind. What a kind's data
-means, and what to do about it, is left to its clients.
+It checks every line against hostfacts' [record.schema.json](https://github.
+com/zinrai/hostfacts/blob/main/record.schema.json), and treats records the
+same way whatever their kind. What a kind's data means, and what to do about
+it, is left to its clients.
 
 ## Requirements
 
@@ -114,9 +114,9 @@ ignores the properties it does not know.
 
 `GET /api/records?machine_id=ID` answers the latest records of a host, and
 `GET /api/records?producer=P&kind=K` those of one kind of every host, as
-JSON Lines, each line as its host sent it, so what it sends is what
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json)
-describes. One of the two is required, and each parameter narrows the
+JSON Lines, each line as its host sent it, so what it sends is what [record.
+schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.jso
+n) describes. One of the two is required, and each parameter narrows the
 records. The second is the request for what feeds another system: the
 packages of every host are `?producer=hostfacts-dpkg&kind=dpkg`.
 
@@ -226,8 +226,8 @@ facts-inventory creates its tables on start, if they are missing; see
 [schema.sql](schema.sql). It makes nothing else on start: what is derived
 from a record is derived when it arrives.
 
-- `hosts`: a row per `machine_id`, with what `GET /api/hosts` answers of
-  the host. Everything else kept of a host hangs from its row.
+- `hosts`: a row per `machine_id`, with what `GET /api/hosts` answers of the
+  host. Everything else kept of a host hangs from its row.
 - `latest`: the newest record of each host, `producer` and `kind`: what
   every host runs now, not what it ran before. `line` is the record as the
   host sent it.

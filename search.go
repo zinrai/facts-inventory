@@ -29,18 +29,6 @@ type searchRow struct {
 	match    match
 }
 
-// matchBy are the ways to match a value, as conditions on a column named
-// value. A prefix is a range: in the C collation every string that starts
-// with $1 sorts from $1 up to $1 followed by the highest code point. What
-// contains $1 has no such range and reads every value. LIKE, not strpos:
-// a trigram index, when that takes too long, answers LIKE and nothing
-// else changes.
-var matchBy = map[match]string{
-	matchIs:       `value = $1`,
-	matchPrefix:   `value >= $1 AND value < $1 || chr(1114111)`,
-	matchContains: `value LIKE ` + likeContaining,
-}
-
 // searchSQL finds objects two ways. shared: by a value the hosts that
 // have the object have in common, with the count kept in objects; all of
 // those hosts have the value. own: by a value each host has of its own,

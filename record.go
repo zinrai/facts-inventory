@@ -41,13 +41,11 @@ func compileRecordSchema() *jsonschema.Schema {
 }
 
 type record struct {
-	Kind            string `json:"kind"`
-	KindVersion     int    `json:"kind_version"`
-	Host            string `json:"host"`
-	MachineID       string `json:"machine_id"`
-	GeneratedAt     string `json:"generated_at"`
-	Producer        string `json:"producer"`
-	ProducerVersion string `json:"producer_version"`
+	Kind        string `json:"kind"`
+	Host        string `json:"host"`
+	MachineID   string `json:"machine_id"`
+	GeneratedAt string `json:"generated_at"`
+	Producer    string `json:"producer"`
 	// PerHost names the properties in Data whose values every host has of
 	// its own: its producer says so, and nothing here knows the kind.
 	PerHost []string        `json:"per_host"`

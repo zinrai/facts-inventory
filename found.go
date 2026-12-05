@@ -97,7 +97,7 @@ func parseFoundQuery(v url.Values) (foundQuery, error) {
 	}
 	f.Object, err = parseNode([]byte(v.Get("object")))
 	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" || f.Q == "" {
-		return f, errors.New("producer, kind, object and q are required")
+		return f, errors.New("producer, kind, object and q are required, as the found of a search row has them")
 	}
 	if err := json.Unmarshal([]byte(v.Get("per_host")), &f.PerHost); err != nil {
 		return f, errors.New("per_host is a list of names")

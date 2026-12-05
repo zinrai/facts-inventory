@@ -145,7 +145,6 @@ func indexRecords(ctx context.Context, tx pgx.Tx, changed []indexing) error {
 	return nil
 }
 
-// takeObjects takes the objects out of each record's data.
 func takeObjects(changed []indexing) error {
 	for i, c := range changed {
 		data, err := parseNode(c.record.Data)
@@ -249,9 +248,13 @@ func linkedIDs(links []link) []int64 {
 }
 
 func notIn(ids, others []int64) []int64 {
+	among := map[int64]bool{}
+	for _, id := range others {
+		among[id] = true
+	}
 	var missing []int64
 	for _, id := range ids {
-		if !slices.Contains(others, id) {
+		if !among[id] {
 			missing = append(missing, id)
 		}
 	}

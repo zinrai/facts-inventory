@@ -35,8 +35,8 @@ FROM hosts
 WHERE %s AND %s
 ORDER BY %s`
 
-// Hosts by name, compared as the search compares values; of any name
-// when only a time is given.
+// Hosts by name, by the matches the search compares values by; of any
+// name when only a time is given.
 const anyHost = `$1 = ''`
 
 var hostsBy = map[match]string{

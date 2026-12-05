@@ -145,7 +145,7 @@ func (n node) writeArray(b *strings.Builder) {
 func quoteJSON(s string) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	// No HTML escaping: "R&D" stays as the producer wrote it.
+	// No HTML escaping: "R&D" is stored as the producer wrote it.
 	enc.SetEscapeHTML(false)
 	enc.Encode(s)
 	return strings.TrimSuffix(buf.String(), "\n")

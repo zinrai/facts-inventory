@@ -20,9 +20,8 @@ type indexedObject struct {
 // indexedObjects returns the objects in n that have at least one value of
 // their own: a package, a disk, a BIOS. An object that only holds other
 // objects or lists, such as the whole data of dpkg, is left out: it would
-// differ on every host and match nothing a person searches for. In the
-// order of what they have in common, so that every request stores the
-// same objects in the same order.
+// differ on every host and match nothing a person searches for. In one
+// order whatever the order they were written in.
 func indexedObjects(n node, perHost []string) []indexedObject {
 	byCommon := map[string]*indexedObject{}
 	n.walk(func(o node) {
@@ -33,7 +32,7 @@ func indexedObjects(n node, perHost []string) []indexedObject {
 		o = o.stripped(perHost)
 		// By what is in common and by which properties are the host's
 		// own: a disk without a serial is not a disk whose serial differs.
-		key := o.JSON() + strings.Join(own.keys(), ",")
+		key := o.JSON() + strings.Join(own.keys(), "\x00")
 		if byCommon[key] == nil {
 			byCommon[key] = &indexedObject{written: o.JSON(), perHost: own.keys()}
 		}
