@@ -70,11 +70,13 @@ Hosts send their records with whatever HTTP client they have; anything that
 makes this request will do.
 
 `POST /api/records`, with a body of JSON Lines: one record a line, each
-conforming to
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
-lines separated by a newline. A request holds as many lines as the client
-likes; sending the file of one producer per request keeps one producer's
-bad line from holding back the others. A body may be up to 32 MiB.
+conforming to [record.schema.json](https://github.com/zinrai/hostfacts/blob/
+main/record.schema.json), lines separated by a newline. A request holds as
+many lines as the client likes; sending the file of one producer per request
+keeps one producer's bad line from holding back the others. A body may be up
+to 32 MiB. It holds one record of a `kind` of a `producer` for a
+`machine_id`: whatever puts the files of several hosts or several days
+together sends the newest of each.
 
 A record may name, in `per_host`, the properties in its `data` whose
 values every host has of its own, as hostfacts names `serial` and `uuid`
@@ -89,8 +91,9 @@ them, and knows no kind.
   when the record last arrived, and an older record nothing at all. The
   body counts the lines: `stored N, not newer M`. Sending the same lines
   again is safe.
-- `422`: a line does not conform, and nothing was stored. The body names the
-  line and what is wrong with it.
+- `422`: a line does not conform, or is a second record of its kind for
+  its host, and nothing was stored. The body names the line and what is
+  wrong with it.
 - `413`: the body is larger than 32 MiB.
 - `500`: storing failed, and nothing was stored; send the lines again.
 

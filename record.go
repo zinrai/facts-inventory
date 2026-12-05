@@ -75,11 +75,21 @@ func parseRecords(body []byte) ([]record, error) {
 		return nil, errors.New("no record")
 	}
 	var records []record
+	// A file holds one record of a kind of a producer for a host. A
+	// second is refused, not taken for the newer of the two: whoever put
+	// two days' files together is told, and no record is indexed against
+	// another of the same request.
+	lineOf := map[[3]string]int{}
 	for i, line := range bytes.Split(body, []byte("\n")) {
 		r, err := parseRecord(line)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+1, err)
 		}
+		of := [3]string{r.MachineID, r.Producer, r.Kind}
+		if first := lineOf[of]; first > 0 {
+			return nil, fmt.Errorf("line %d: a second record of kind %s of %s for the host of line %d; a file holds one", i+1, r.Kind, r.Producer, first)
+		}
+		lineOf[of] = i + 1
 		records = append(records, r)
 	}
 	return records, nil

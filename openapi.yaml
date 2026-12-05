@@ -25,7 +25,10 @@ paths:
         all. Sending the same lines again is safe.
       requestBody:
         required: true
-        description: One record a line, each as record.schema.json describes, up to 32 MiB.
+        description: >-
+          One record a line, each as record.schema.json describes, up to
+          32 MiB. One record of a kind of a producer for a machine_id: a
+          second is refused.
         content:
           application/jsonl:
             itemSchema:

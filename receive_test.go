@@ -41,6 +41,22 @@ func TestResentRecordIsNotedAsArrived(t *testing.T) {
 	}
 }
 
+func TestFileWithTwoRecordsOfOneKindForAHostIsRefused(t *testing.T) {
+	h, s := mustHandler(t)
+	file := line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"a"}]}`) +
+		line(hostB, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"a"}]}`) +
+		line(hostA, "dpkg", "2026-12-02T00:00:00Z", `{"packages":[{"name":"b"}]}`)
+
+	resp := post(h, file)
+
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "line 3") {
+		t.Errorf("response = %d %q, want 422 naming line 3", resp.Code, resp.Body.String())
+	}
+	if got := latestLines(t, s, hostA); len(got) != 0 {
+		t.Errorf("latest = %q, want nothing stored", got)
+	}
+}
+
 func TestFileWithAnInvalidLineStoresNothing(t *testing.T) {
 	h, s := mustHandler(t)
 	file := line(hostA, "os", "2026-12-01T00:00:00Z", `{}`) +
