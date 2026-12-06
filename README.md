@@ -128,7 +128,15 @@ hosts whose `oldest_record` was generated before it, the oldest first:
 those that send no more, and those with a producer that no longer
 generates its record.
 
-One of `host` and `oldest_before` is required: nothing answers every host
+`GET /api/hosts?received_before=TIME` answers the hosts that sent nothing
+since, the one that sent longest ago first. `received_since=TIME` leaves
+of the hosts asked for those that sent since: with `oldest_before`, the
+hosts that still send and have a record that is generated no more. The
+two together tell the hosts that are gone from those with a producer
+that fails, however many there are of either.
+
+One of `host`, `oldest_before` and `received_before` is required: nothing
+answers every host
 without being asked for some of them, and neither are the records given
 out all at once. The hosts that are answered are answered all, however
 many the start of a name or a time takes in, or with `limit=N` the first

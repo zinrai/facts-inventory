@@ -108,3 +108,39 @@ func TestALimitThatIsNoNumberOfHostsIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestHostsThatSentNothingSinceATimeComeTheLongestSilentFirst(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, strings.Replace(line(hostA, "os", "2026-12-01T00:00:00Z", `{}`), "node01", "zeta01", 1))
+	mustPost(t, h, line(hostB, "os", "2026-12-01T00:00:00Z", `{}`))
+
+	silent := mustHosts(t, s, hostsAsked{receivedBefore: time.Now().Add(time.Hour)})
+	sending := mustHosts(t, s, hostsAsked{receivedBefore: time.Now().Add(-time.Hour)})
+
+	if len(silent) != 2 || silent[0].MachineID != hostA || len(sending) != 0 {
+		t.Errorf("hosts that sent nothing since an hour from now = %+v, since an hour ago = %+v, want zeta01, which sent first, before node01, and none", silent, sending)
+	}
+}
+
+func TestOfTheHostsAskedForOnlyThoseThatSentSinceATimeAreLeft(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "os", "2026-11-01T00:00:00Z", `{}`))
+	behind := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+	sending := mustHosts(t, s, hostsAsked{before: behind, receivedSince: time.Now().Add(-time.Hour)})
+	gone := mustHosts(t, s, hostsAsked{before: behind, receivedSince: time.Now().Add(time.Hour)})
+
+	if len(sending) != 1 || len(gone) != 0 {
+		t.Errorf("hosts behind that sent since an hour ago = %+v, since an hour from now = %+v, want the host and none", sending, gone)
+	}
+}
+
+func TestHostsThatSentSinceATimeAreNotGivenOutByThatAlone(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hosts?received_since=2026-12-01T00:00:00Z", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("hosts by received_since alone answered %d, want 400: they are nearly every host", rec.Code)
+	}
+}

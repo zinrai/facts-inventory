@@ -79,8 +79,8 @@ paths:
           $ref: "#/components/responses/Busy"
   /api/hosts:
     get:
-      summary: The hosts of a name, or those with a record generated before a time.
-      description: One of host and oldest_before is required.
+      summary: The hosts of a name, those with a record generated before a time, or those that sent nothing since a time.
+      description: One of host, oldest_before and received_before is required.
       parameters:
         - name: host
           in: query
@@ -100,6 +100,25 @@ paths:
             the hosts with a record that has not been generated for a week,
             those that send no more and those with a producer that no
             longer generates its record.
+          schema:
+            type: string
+            format: date-time
+        - name: received_before
+          in: query
+          description: >-
+            Only the hosts that last sent before this time, the one that
+            sent longest ago first, not by name: with a time a week ago,
+            the hosts that sent nothing for a week. By their oldest_record
+            when oldest_before is given too.
+          schema:
+            type: string
+            format: date-time
+        - name: received_since
+          in: query
+          description: >-
+            Of the hosts asked for, only those that last sent at this time
+            or after it: with oldest_before, the hosts that still send and
+            have a record that is generated no more.
           schema:
             type: string
             format: date-time

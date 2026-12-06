@@ -60,6 +60,8 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 		"/api/hosts?host=node&match=prefix",
 		"/api/hosts?host=node&match=prefix&limit=1",
 		"/api/hosts?oldest_before=2026-12-02T00:00:00Z",
+		"/api/hosts?received_before=2026-12-02T00:00:00Z",
+		"/api/hosts?oldest_before=2026-12-02T00:00:00Z&received_since=2026-12-01T00:00:00Z",
 		"/api/hosts/" + hostA,
 		"/api/search?q=open&match=prefix",
 		search.Rows[0].Found,

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,7 +34,7 @@ const hostsSQL = `
 SELECT machine_id, host, last_generated_at, last_received_at, records,
        oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at
 FROM hosts
-WHERE %s AND %s
+WHERE %s
 ORDER BY %s
 LIMIT $3`
 
@@ -46,28 +47,58 @@ var hostsBy = map[match]string{
 	matchPrefix: `host >= $1 AND host < $1 || chr(1114111)`,
 }
 
-// Hosts by when their oldest record was generated: of any age, by name,
-// or those with a record generated before a time, the oldest first. Those
-// are asked for to be looked at from the worst on, so the order comes
-// with them, not as a choice of the client's.
-type hostsAged struct {
-	where, order string
+// hostsAsked is what a client asks of the hosts: with a name those whose
+// name matches it, with before those whose oldest record was generated
+// before it, with receivedBefore those that sent nothing since. A client
+// gives at least one. receivedSince leaves of them those that sent
+// since. With limit, only so many, the first in their order; 0 is all.
+type hostsAsked struct {
+	name           string
+	match          match
+	before         time.Time
+	receivedBefore time.Time
+	receivedSince  time.Time
+	limit          int
 }
 
-var (
-	ofAnyAge    = hostsAged{`$2::timestamptz IS NULL`, `host, machine_id`}
-	hostsBehind = hostsAged{`oldest_generated_at < $2`, `oldest_generated_at, host, machine_id`}
-)
+// conditions are what the hosts asked for have in common. One for each
+// thing a client may give, which holds for every host when it was not
+// given: the parameters are then the same whatever was asked.
+func (asked hostsAsked) conditions() string {
+	c := []string{anyHost, `$2::timestamptz IS NULL`, `$4::timestamptz IS NULL`, `$5::timestamptz IS NULL`}
+	if asked.name != "" {
+		c[0] = hostsBy[asked.match]
+	}
+	if !asked.before.IsZero() {
+		c[1] = `oldest_generated_at < $2`
+	}
+	if !asked.receivedBefore.IsZero() {
+		c[2] = `last_received_at < $4`
+	}
+	if !asked.receivedSince.IsZero() {
+		c[3] = `last_received_at >= $5`
+	}
+	return strings.Join(c, " AND ")
+}
 
-// hostsAsked is what a client asks of the hosts: with a name those whose
-// name matches it, with a time those whose oldest record was generated
-// before it. A client gives at least one. With limit, only so many of
-// them, the first in their order; 0 is all of them.
-type hostsAsked struct {
-	name   string
-	match  match
-	before time.Time
-	limit  int
+// order is the order the hosts come in: those asked for by a time from
+// the worst on, the oldest record or the longest silence first, as they
+// are asked for to be looked at; else by name. It comes with what was
+// asked, not as a choice of the client's.
+func (asked hostsAsked) order() string {
+	switch {
+	case !asked.before.IsZero():
+		return `oldest_generated_at, host, machine_id`
+	case !asked.receivedBefore.IsZero():
+		return `last_received_at, host, machine_id`
+	default:
+		return `host, machine_id`
+	}
+}
+
+// timeOrNone is a time as a parameter, NULL for one that was not given.
+func timeOrNone(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t, Valid: !t.IsZero()}
 }
 
 // byPart tells whether the hosts asked for are named by less than a
@@ -77,17 +108,10 @@ func (asked hostsAsked) byPart() bool {
 }
 
 func (s *store) hosts(ctx context.Context, asked hostsAsked) ([]hostSummary, error) {
-	byName := anyHost
-	if asked.name != "" {
-		byName = hostsBy[asked.match]
-	}
-	aged, before := ofAnyAge, pgtype.Timestamptz{}
-	if !asked.before.IsZero() {
-		aged, before = hostsBehind, pgtype.Timestamptz{Time: asked.before, Valid: true}
-	}
 	// A limit that is NULL is none, to PostgreSQL.
 	limit := pgtype.Int8{Int64: int64(asked.limit), Valid: asked.limit > 0}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, aged.where, aged.order), asked.name, before, limit)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, asked.conditions(), asked.order()),
+		asked.name, timeOrNone(asked.before), limit, timeOrNone(asked.receivedBefore), timeOrNone(asked.receivedSince))
 	if err != nil {
 		return nil, err
 	}
@@ -209,18 +233,34 @@ func parseHostsAsked(q url.Values) (hostsAsked, error) {
 	if asked.limit, err = parseLimit(q.Get("limit")); err != nil {
 		return asked, err
 	}
-	if asked.name == "" && q.Get("oldest_before") == "" {
+	if asked.before, err = parseTime(q, "oldest_before"); err != nil {
+		return asked, err
+	}
+	if asked.receivedBefore, err = parseTime(q, "received_before"); err != nil {
+		return asked, err
+	}
+	if asked.receivedSince, err = parseTime(q, "received_since"); err != nil {
+		return asked, err
+	}
+	if asked.name == "" && asked.before.IsZero() && asked.receivedBefore.IsZero() {
 		// Every host is not given out: nothing is known that needs them
-		// all, and what asks for them means some of them.
-		return asked, errors.New("host or oldest_before is required")
-	}
-	if q.Get("oldest_before") == "" {
-		return asked, nil
-	}
-	if asked.before, err = time.Parse(time.RFC3339, q.Get("oldest_before")); err != nil {
-		return asked, errors.New("oldest_before is a time as in RFC 3339, such as 2026-12-01T00:00:00Z")
+		// all, and what asks for them means some of them. Nor those that
+		// sent since a time, which are nearly all.
+		return asked, errors.New("host, oldest_before or received_before is required")
 	}
 	return asked, nil
+}
+
+// parseTime reads a time a client may give; the zero time for none.
+func parseTime(q url.Values, name string) (time.Time, error) {
+	if q.Get(name) == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, q.Get(name))
+	if err != nil {
+		return t, fmt.Errorf("%s is a time as in RFC 3339, such as 2026-12-01T00:00:00Z", name)
+	}
+	return t, nil
 }
 
 // getHost answers when each record of a host was generated and received:

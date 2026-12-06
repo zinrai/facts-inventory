@@ -22,6 +22,7 @@ func scanRequests(t *testing.T, h http.Handler, s *store) []string {
 		"/api/records?producer=hostfacts&kind=dpkg",
 		"/api/hosts?host=nod&match=prefix",
 		"/api/hosts?oldest_before=2026-12-02T00:00:00Z",
+		"/api/hosts?received_before=2026-12-02T00:00:00Z",
 		"/api/search?q=open&match=prefix",
 		mustSearch(t, s, "libc6", matchIs)[0].FoundURL(),
 	}

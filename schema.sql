@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS hosts (
 -- The orders the hosts are asked in.
 CREATE INDEX IF NOT EXISTS hosts_host ON hosts (host, machine_id);
 CREATE INDEX IF NOT EXISTS hosts_oldest ON hosts (oldest_generated_at, host, machine_id);
+CREATE INDEX IF NOT EXISTS hosts_received ON hosts (last_received_at, host, machine_id);
 
 -- The newest record of each producer and kind of a host: the inventory.
 -- line is the record as the host sent it. index_md5 is of what the search
