@@ -200,8 +200,11 @@ other.
 
 A scan is a request that reads a range of what is kept, or all of it, not
 one thing by its key: the records of a kind, the hosts and the search by
-the start of a name or value or by a time, and the hosts of a search row. A
-request by a `machine_id`, a whole name or a whole value is none.
+the start of a name or value or by a time, and the hosts of a search row
+that has more than 500. A request by a `machine_id`, a whole name or a
+whole value is none, and neither are the hosts of a row that has fewer:
+the row of one host, which a serial leads to, is answered whatever else
+is being served.
 
 `-max-scans` of them are served at once. One more is answered `503` at
 once, with `Retry-After`, and is to be asked again: nothing is wrong with

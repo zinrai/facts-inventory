@@ -247,8 +247,8 @@ components:
         Not served: as many scans as are served at once are being served.
         A scan reads a range of what is kept, or all of it: the records of
         a kind, the hosts and the search by the start of a name or value
-        or by a time, and the hosts of a search row. Nothing is wrong with
-        the request; ask again.
+        or by a time, and the hosts of a search row that has more than 500.
+        Nothing is wrong with the request; ask again.
       headers:
         Retry-After:
           description: Seconds to wait before asking again.

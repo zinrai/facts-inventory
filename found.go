@@ -35,6 +35,25 @@ FROM objects o JOIN host_objects h ON h.object_id = o.id JOIN hosts s ON s.id = 
 WHERE o.producer = $1 AND o.kind = $2 AND md5(o.obj::text) = md5($3::jsonb::text)
 ORDER BY s.host, s.machine_id`
 
+// fewHosts is how many hosts a row may have and be answered as a request
+// by a key is: as many as the rows of a search. Reading them is as
+// little, and the row of one host, which a serial or an address leads
+// to, must not wait for the rows of every host.
+const fewHosts = 500
+
+// hostsOf is how many hosts have an object, as it is kept with it: 0 for
+// one that is not kept.
+func (s *store) hostsOf(ctx context.Context, f foundQuery) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+SELECT hosts FROM objects
+WHERE producer = $1 AND kind = $2 AND md5(obj::text) = md5($3::jsonb::text)`, f.Producer, f.Kind, f.Object.JSON()).Scan(&n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
 func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, error) {
 	rows, err := s.pool.Query(ctx, foundHosts, f.Producer, f.Kind, f.Object.JSON())
 	if err != nil {
@@ -76,9 +95,15 @@ func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// A scan whatever the row: how many hosts it has is not known before
-	// they are read.
-	const isScan = true
+	n, err := s.hostsOf(r.Context(), f)
+	if err != nil {
+		serverError(w, "reading hosts", err)
+		return
+	}
+	// By the count as it is now, which may be another when the hosts are
+	// read: it only tells a scan from none, and the hosts read are those
+	// there are.
+	isScan := n > fewHosts
 	if !scans.enter(isScan) {
 		busy(w)
 		return
