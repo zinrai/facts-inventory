@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,7 +34,8 @@ SELECT machine_id, host, last_generated_at, last_received_at, records,
        oldest_producer, oldest_kind, oldest_generated_at, oldest_received_at
 FROM hosts
 WHERE %s AND %s
-ORDER BY %s`
+ORDER BY %s
+LIMIT $3`
 
 // Hosts by name, by the matches the search compares values by; of any
 // name when only a time is given.
@@ -59,11 +61,13 @@ var (
 
 // hostsAsked is what a client asks of the hosts: with a name those whose
 // name matches it, with a time those whose oldest record was generated
-// before it. A client gives at least one.
+// before it. A client gives at least one. With limit, only so many of
+// them, the first in their order; 0 is all of them.
 type hostsAsked struct {
 	name   string
 	match  match
 	before time.Time
+	limit  int
 }
 
 // byPart tells whether the hosts asked for are named by less than a
@@ -81,7 +85,9 @@ func (s *store) hosts(ctx context.Context, asked hostsAsked) ([]hostSummary, err
 	if !asked.before.IsZero() {
 		aged, before = hostsBehind, pgtype.Timestamptz{Time: asked.before, Valid: true}
 	}
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, aged.where, aged.order), asked.name, before)
+	// A limit that is NULL is none, to PostgreSQL.
+	limit := pgtype.Int8{Int64: int64(asked.limit), Valid: asked.limit > 0}
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(hostsSQL, byName, aged.where, aged.order), asked.name, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +175,8 @@ func (s *store) removeHost(ctx context.Context, machineID string) error {
 }
 
 // getHosts answers the hosts:
-// GET /api/hosts?host=NAME[&match=prefix] or ?oldest_before=TIME.
+// GET /api/hosts?host=NAME[&match=prefix] or ?oldest_before=TIME, each
+// with [&limit=N].
 func getHosts(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
@@ -197,6 +204,9 @@ func parseHostsAsked(q url.Values) (hostsAsked, error) {
 		return asked, err
 	}
 	if err := checkPart(asked.name, asked.match); asked.name != "" && err != nil {
+		return asked, err
+	}
+	if asked.limit, err = parseLimit(q.Get("limit")); err != nil {
 		return asked, err
 	}
 	if asked.name == "" && q.Get("oldest_before") == "" {
@@ -245,4 +255,18 @@ func deleteHost(w http.ResponseWriter, r *http.Request, s *store) {
 	}
 	log.Printf("%s: deleted host %s", r.RemoteAddr, machineID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// parseLimit reads how many hosts a client wants at most; none given is
+// all of them. Not a limit of its own for a client that gives none: what
+// hands the hosts to another tool needs them all.
+func parseLimit(given string) (int, error) {
+	if given == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(given)
+	if err != nil || n < 1 {
+		return 0, errors.New("limit is how many hosts to answer at most, 1 or more")
+	}
+	return n, nil
 }

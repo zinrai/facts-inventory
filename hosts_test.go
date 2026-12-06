@@ -83,3 +83,28 @@ func TestDeletedHostIsGoneFromTheHostsTheRecordsAndTheSearch(t *testing.T) {
 		t.Errorf("search = %+v, want openssl on the one host left", rows)
 	}
 }
+
+func TestHostsAskedForWithALimitAreTheFirstOfThemInTheirOrder(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, strings.Replace(line(hostA, "os", "2026-12-01T00:00:00Z", `{}`), "node01", "node02", 1))
+	mustPost(t, h, line(hostB, "os", "2026-12-01T00:00:00Z", `{}`))
+
+	first := mustHosts(t, s, hostsAsked{name: "node", match: matchPrefix, limit: 1})
+	all := mustHosts(t, s, hostsAsked{name: "node", match: matchPrefix})
+
+	if len(first) != 1 || first[0].Host != "node01" || len(all) != 2 {
+		t.Errorf("hosts with a limit of 1 = %+v, without = %+v, want node01 alone and both", first, all)
+	}
+}
+
+func TestALimitThatIsNoNumberOfHostsIsRefused(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	for _, limit := range []string{"0", "-1", "many"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hosts?host=node01&limit="+limit, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("hosts with limit=%s answered %d, want 400", limit, rec.Code)
+		}
+	}
+}

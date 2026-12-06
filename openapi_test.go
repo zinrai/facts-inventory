@@ -58,6 +58,7 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 	for _, url := range []string{
 		"/api/records?producer=hostfacts&kind=dpkg",
 		"/api/hosts?host=node&match=prefix",
+		"/api/hosts?host=node&match=prefix&limit=1",
 		"/api/hosts?oldest_before=2026-12-02T00:00:00Z",
 		"/api/hosts/" + hostA,
 		"/api/search?q=open&match=prefix",

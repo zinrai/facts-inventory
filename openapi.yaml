@@ -103,6 +103,15 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: limit
+          in: query
+          description: >-
+            At most this many hosts, the first in their order. Without it,
+            all of them. A client that shows only so many asks for one
+            more, and knows by it that there are more.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
           description: The hosts.

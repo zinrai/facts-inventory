@@ -131,7 +131,9 @@ generates its record.
 One of `host` and `oldest_before` is required: nothing answers every host
 without being asked for some of them, and neither are the records given
 out all at once. The hosts that are answered are answered all, however
-many the start of a name or a time takes in. What needs every host asks for
+many the start of a name or a time takes in, or with `limit=N` the first
+N of them: what shows only so many asks for no more than it shows, and
+for one more to know that there are more. What needs every host asks for
 the kind of record it reads, as `?producer=hostfacts&kind=os`.
 
 `GET /api/hosts/MACHINE_ID` answers when each record of a host was
@@ -208,6 +210,10 @@ a request for one host, an exact search and the records arriving are
 served meanwhile, by the connections the scans leave.
 
 The bound is of one process. No process knows of the scans of another.
+
+Every client shares the scans, so a client asks for what it uses and no
+more: the records of a kind in one request, not host by host; the hosts
+with a `limit` when it shows only some.
 
 ## Data
 
