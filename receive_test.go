@@ -75,3 +75,37 @@ func TestFileWithAnInvalidLineStoresNothing(t *testing.T) {
 		t.Errorf("latest = %q, want nothing stored", got)
 	}
 }
+
+func TestLineThatIsNotOneRecordAsJSONTextIsRefused(t *testing.T) {
+	h, s := mustHandler(t)
+	good := strings.TrimSuffix(line(hostA, "os", "2026-12-01T00:00:00Z", `{}`), "\n")
+	for name, file := range map[string]string{
+		"a name twice in the data":   line(hostA, "os", "2026-12-01T00:00:00Z", `{"things":[{"name":"a","name":"b"}]}`),
+		"a name twice in the record": strings.Replace(good, `{"kind"`, `{"kind":"dmi","kind"`, 1) + "\n",
+		"data that is no object":     line(hostA, "os", "2026-12-01T00:00:00Z", `["a"]`),
+		"something after the record": good + ` {}` + "\n",
+		"no object":                  `["a"]` + "\n",
+	} {
+		if resp := post(h, file); resp.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: response = %d %q, want 422", name, resp.Code, resp.Body.String())
+		}
+	}
+	if got := latestLines(t, s, hostA); len(got) != 0 {
+		t.Errorf("latest = %q, want nothing stored", got)
+	}
+}
+
+// readRecord gives the schema an empty object for the data.
+func TestTheSchemaSaysOfDataOnlyThatItIsAnObject(t *testing.T) {
+	var schema struct {
+		Properties struct {
+			Data map[string]any `json:"data"`
+		} `json:"properties"`
+	}
+	mustDecode(t, string(recordSchemaJSON), &schema)
+
+	data := schema.Properties.Data
+	if _, described := data["description"]; data["type"] != "object" || len(data) != 2 || !described {
+		t.Errorf("data in record.schema.json = %v, want a type of object and a description alone: what else it says of data is not checked", data)
+	}
+}

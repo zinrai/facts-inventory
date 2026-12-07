@@ -2,11 +2,9 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"slices"
-	"strconv"
-	"strings"
 )
 
 // node is a JSON value with its object members in the order the producer
@@ -35,61 +33,58 @@ type member struct {
 }
 
 func parseNode(b []byte) (node, error) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	return decodeNode(dec)
+	return decodeNode(jsontext.NewDecoder(bytes.NewReader(b)))
 }
 
-func decodeNode(dec *json.Decoder) (node, error) {
-	tok, err := dec.Token()
+func decodeNode(dec *jsontext.Decoder) (node, error) {
+	tok, err := dec.ReadToken()
 	if err != nil {
 		return node{}, err
 	}
-	switch t := tok.(type) {
-	case json.Delim:
-		if t == '{' {
-			return decodeObject(dec)
-		}
+	switch tok.Kind() {
+	case '{':
+		return decodeObject(dec)
+	case '[':
 		return decodeArray(dec)
-	case string:
-		return node{kind: scalarNode, scalar: t, isText: true}, nil
-	case json.Number:
-		return node{kind: scalarNode, scalar: t.String()}, nil
-	case bool:
-		return node{kind: scalarNode, scalar: strconv.FormatBool(t)}, nil
-	case nil:
-		return node{kind: scalarNode, scalar: "null"}, nil
+	case '"':
+		return node{kind: scalarNode, scalar: tok.String(), isText: true}, nil
+	case '0', 't', 'f', 'n':
+		// A number as it was written: 1.0 is not made 1.
+		return node{kind: scalarNode, scalar: tok.String()}, nil
 	}
 	return node{}, errors.New("unexpected JSON token")
 }
 
-func decodeObject(dec *json.Decoder) (node, error) {
+func decodeObject(dec *jsontext.Decoder) (node, error) {
 	n := node{kind: objectNode}
-	for dec.More() {
-		tok, err := dec.Token()
+	for dec.PeekKind() == '"' {
+		name, err := dec.ReadToken()
 		if err != nil {
 			return node{}, err
 		}
+		// Taken before the value is read: the token is only good until
+		// the next is.
+		key := name.String()
 		v, err := decodeNode(dec)
 		if err != nil {
 			return node{}, err
 		}
-		n.members = append(n.members, member{Key: tok.(string), Value: v})
+		n.members = append(n.members, member{Key: key, Value: v})
 	}
-	_, err := dec.Token()
+	_, err := dec.ReadToken()
 	return n, err
 }
 
-func decodeArray(dec *json.Decoder) (node, error) {
+func decodeArray(dec *jsontext.Decoder) (node, error) {
 	n := node{kind: arrayNode}
-	for dec.More() {
+	for kind := dec.PeekKind(); kind != ']' && kind != 0; kind = dec.PeekKind() {
 		v, err := decodeNode(dec)
 		if err != nil {
 			return node{}, err
 		}
 		n.items = append(n.items, v)
 	}
-	_, err := dec.Token()
+	_, err := dec.ReadToken()
 	return n, err
 }
 
@@ -97,57 +92,58 @@ func (n node) IsObject() bool { return n.kind == objectNode }
 
 // JSON keeps the producer's order of members, which jsonb would not.
 func (n node) JSON() string {
-	var b strings.Builder
-	n.writeJSON(&b)
-	return b.String()
+	return string(n.appendJSON(nil))
 }
 
-func (n node) writeJSON(b *strings.Builder) {
+func (n node) appendJSON(b []byte) []byte {
 	switch n.kind {
 	case scalarNode:
-		if n.isText {
-			b.WriteString(quoteJSON(n.scalar))
-			return
-		}
-		b.WriteString(n.scalar)
+		return n.appendScalar(b)
 	case objectNode:
-		n.writeObject(b)
+		return n.appendObject(b)
 	case arrayNode:
-		n.writeArray(b)
+		return n.appendArray(b)
 	}
+	return b
 }
 
-func (n node) writeObject(b *strings.Builder) {
-	b.WriteByte('{')
+func (n node) appendScalar(b []byte) []byte {
+	if n.isText {
+		return appendQuoted(b, n.scalar)
+	}
+	return append(b, n.scalar...)
+}
+
+func (n node) appendObject(b []byte) []byte {
+	b = append(b, '{')
 	for i, m := range n.members {
 		if i > 0 {
-			b.WriteByte(',')
+			b = append(b, ',')
 		}
-		b.WriteString(quoteJSON(m.Key))
-		b.WriteByte(':')
-		m.Value.writeJSON(b)
+		b = appendQuoted(b, m.Key)
+		b = append(b, ':')
+		b = m.Value.appendJSON(b)
 	}
-	b.WriteByte('}')
+	return append(b, '}')
 }
 
-func (n node) writeArray(b *strings.Builder) {
-	b.WriteByte('[')
+func (n node) appendArray(b []byte) []byte {
+	b = append(b, '[')
 	for i, item := range n.items {
 		if i > 0 {
-			b.WriteByte(',')
+			b = append(b, ',')
 		}
-		item.writeJSON(b)
+		b = item.appendJSON(b)
 	}
-	b.WriteByte(']')
+	return append(b, ']')
 }
 
-func quoteJSON(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	// No HTML escaping: "R&D" is stored as the producer wrote it.
-	enc.SetEscapeHTML(false)
-	enc.Encode(s)
-	return strings.TrimSuffix(buf.String(), "\n")
+// appendQuoted writes a string with no more escaped than JSON needs:
+// "R&D" is stored as the producer wrote it. The error is of a string
+// that is not UTF-8, which is written with what is not replaced.
+func appendQuoted(b []byte, s string) []byte {
+	b, _ = jsontext.AppendQuote(b, s)
+	return b
 }
 
 func (n node) walk(f func(node)) {

@@ -3,9 +3,10 @@ package main
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -40,15 +41,14 @@ func compileRecordSchema() *jsonschema.Schema {
 }
 
 type record struct {
-	Kind        string          `json:"kind"`
-	Host        string          `json:"host"`
-	MachineID   string          `json:"machine_id"`
-	GeneratedAt string          `json:"generated_at"`
-	Producer    string          `json:"producer"`
-	Data        json.RawMessage `json:"data"`
-
+	Kind      string
+	Host      string
+	MachineID string
+	Producer  string
+	// Data is the data as it was sent.
+	Data []byte
 	// At is generated_at as a time, which orders the records of a host.
-	At time.Time `json:"-"`
+	At time.Time
 	// line is the record as received; it is what is stored, never a
 	// re-encoding.
 	line []byte
@@ -83,21 +83,68 @@ func parseRecords(body []byte) ([]record, error) {
 }
 
 func parseRecord(line []byte) (record, error) {
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(line))
+	instance, data, err := readRecord(line)
 	if err != nil {
 		return record{}, err
 	}
 	if err := recordSchema.Validate(instance); err != nil {
 		return record{}, err
 	}
-	var r record
-	if err := json.Unmarshal(line, &r); err != nil {
-		return record{}, err
+	// Strings, and a time: the schema held them to it.
+	r := record{Data: data, line: bytes.Clone(line)}
+	r.Kind, r.Host = instance["kind"].(string), instance["host"].(string)
+	r.MachineID, r.Producer = instance["machine_id"].(string), instance["producer"].(string)
+	r.At, err = time.Parse(time.RFC3339, instance["generated_at"].(string))
+	return r, err
+}
+
+// readRecord reads a line as what the schema checks, and its data as it
+// was sent. The data is not read into what the schema checks: of data
+// record.schema.json says only that it is an object, which is checked
+// here, and reading every package of a host into maps to be told so took
+// a third of the time of this process. An empty object stands for it.
+//
+// By jsontext as it comes, here and wherever a record is read again:
+// names twice in one object and strings that are not UTF-8 are refused,
+// so that what is stored is what can be read again.
+func readRecord(line []byte) (map[string]any, []byte, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(line))
+	if dec.PeekKind() != '{' {
+		return nil, nil, errors.New("a record is a JSON object")
 	}
-	r.At, err = time.Parse(time.RFC3339, r.GeneratedAt)
+	dec.ReadToken()
+	instance := map[string]any{}
+	var data []byte
+	for dec.PeekKind() == '"' {
+		name, value, err := readMember(dec)
+		if err != nil {
+			return nil, nil, err
+		}
+		if name == "data" && value.Kind() == '{' {
+			instance[name], data = map[string]any{}, bytes.Clone(value)
+			continue
+		}
+		if instance[name], err = jsonschema.UnmarshalJSON(bytes.NewReader(value)); err != nil {
+			return nil, nil, err
+		}
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, nil, err
+	}
+	if _, err := dec.ReadToken(); err != io.EOF {
+		return nil, nil, errors.New("a line holds one record, and nothing after it")
+	}
+	return instance, data, nil
+}
+
+func readMember(dec *jsontext.Decoder) (string, jsontext.Value, error) {
+	name, err := dec.ReadToken()
 	if err != nil {
-		return record{}, err
+		return "", nil, err
 	}
-	r.line = bytes.Clone(line)
-	return r, nil
+	// Taken before the value is read: the token is only good until the
+	// next is.
+	key := name.String()
+	value, err := dec.ReadValue()
+	return key, value, err
 }
