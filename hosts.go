@@ -198,9 +198,8 @@ func (s *store) removeHost(ctx context.Context, machineID string) error {
 	})
 }
 
-// getHosts answers the hosts:
-// GET /api/hosts?host=NAME[&match=prefix] or ?oldest_before=TIME, each
-// with [&limit=N].
+// getHosts answers the hosts: GET /api/hosts, by what parseHostsAsked
+// reads.
 func getHosts(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 	asked, err := parseHostsAsked(r.URL.Query())
 	if err != nil {
