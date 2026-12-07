@@ -8,10 +8,10 @@ them over HTTP. It has no pages:
 and whatever hands the records to another system is one more client of the
 same API.
 
-It checks every line against hostfacts' [record.schema.json](https://github.
-com/zinrai/hostfacts/blob/main/record.schema.json), and treats records the
-same way whatever their kind. What a kind's data means, and what to do about
-it, is left to its clients.
+It checks every line against hostfacts'
+[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
+and treats records the same way whatever their kind. What a kind's data
+means, and what to do about it, is left to its clients.
 
 ## Requirements
 
@@ -73,8 +73,9 @@ Hosts send their records with whatever HTTP client they have; anything that
 makes this request will do.
 
 `POST /api/records`, with a body of JSON Lines: one record a line, each
-conforming to [record.schema.json](https://github.com/zinrai/hostfacts/blob/
-main/record.schema.json), lines separated by a newline. A request holds as
+conforming to
+[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
+lines separated by a newline. A request holds as
 many lines as the client likes; sending the file of one producer per request
 keeps one producer's bad line from holding back the others. A body may be up
 to 32 MiB. It holds one record of a `kind` of a `producer` for a
@@ -107,9 +108,9 @@ ignores the properties it does not know.
 
 `GET /api/records?machine_id=ID` answers the latest records of a host, and
 `GET /api/records?producer=P&kind=K` those of one kind of every host, as
-JSON Lines, each line as its host sent it, so what it sends is what [record.
-schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.jso
-n) describes. One of the two is required, and each parameter narrows the
+JSON Lines, each line as its host sent it, so what it sends is what
+[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json)
+describes. One of the two is required, and each parameter narrows the
 records. The second is the request for what feeds another system: the
 packages of every host are `?producer=hostfacts-dpkg&kind=dpkg`.
 
