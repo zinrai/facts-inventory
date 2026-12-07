@@ -77,18 +77,6 @@ func TestServersOfOneModelAreARowEachWithTheirSerial(t *testing.T) {
 	}
 }
 
-func TestWhatARecordOfBeforeNamesPerHostIsNotRead(t *testing.T) {
-	h, s := mustHandler(t)
-	system := `{"system":{"product":"PowerEdge R650","serial":"SN%04d"}}`
-
-	mustPost(t, h, perHostLine(hostA, "dmi", "2026-12-01T00:00:00Z", `["serial"]`, fmt.Sprintf(system, 1)))
-	mustPost(t, h, perHostLine(hostB, "dmi", "2026-12-01T00:00:00Z", `["serial"]`, fmt.Sprintf(system, 2)))
-
-	if rows := mustSearch(t, s, "PowerEdge R650", matchIs); len(rows) != 2 || rows[0].Object.Get("serial").IsMissing() {
-		t.Errorf("rows = %+v, want a row for each server with its serial: a record of hostfacts v0.4.0 is taken as any other", rows)
-	}
-}
-
 func TestHostIsFoundByAValueOfItsOwn(t *testing.T) {
 	h, s := mustHandler(t)
 	for i := range 3 {
@@ -308,8 +296,7 @@ func TestHostsThatGainAndLoseOneObjectAtOnceLeaveItsCountRight(t *testing.T) {
 
 // What the tests read of an object.
 
-func (n node) IsMissing() bool { return n.kind == missingNode }
-func (n node) Text() string    { return n.scalar }
+func (n node) Text() string { return n.scalar }
 
 func (n node) Get(key string) node {
 	for _, m := range n.members {

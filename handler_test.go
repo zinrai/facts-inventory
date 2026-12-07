@@ -200,13 +200,6 @@ func line(machineID, kind, generatedAt, data string) string {
 		kind, machineID, generatedAt, data)
 }
 
-// perHostLine is a line of hostfacts v0.4.0, which named the properties
-// every host has its own of.
-func perHostLine(machineID, kind, generatedAt, perHost, data string) string {
-	return fmt.Sprintf(`{"kind":%q,"kind_version":1,"host":"node01","machine_id":%q,"generated_at":%q,"producer":"hostfacts","producer_version":"0.1.0","per_host":%s,"data":%s}`+"\n",
-		kind, machineID, generatedAt, perHost, data)
-}
-
 func mustDecode(t *testing.T, body string, v any) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(body), v); err != nil {

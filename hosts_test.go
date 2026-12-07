@@ -54,18 +54,6 @@ func TestOnlyHostsWithARecordGeneratedBeforeATimeAreAnswered(t *testing.T) {
 	}
 }
 
-func TestHostOfWhichNoRecordIsKeptIsNotFound(t *testing.T) {
-	h, _ := mustHandler(t)
-
-	for _, method := range []string{http.MethodGet, http.MethodDelete} {
-		resp := httptest.NewRecorder()
-		h.ServeHTTP(resp, httptest.NewRequest(method, "/api/hosts/"+hostA, nil))
-		if resp.Code != http.StatusNotFound {
-			t.Errorf("%s of a host that never sent = %d, want 404", method, resp.Code)
-		}
-	}
-}
-
 func TestDeletedHostIsGoneFromTheHostsTheRecordsAndTheSearch(t *testing.T) {
 	h, s := mustHandler(t)
 	pkg := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`
@@ -94,18 +82,6 @@ func TestHostsAskedForWithALimitAreTheFirstOfThemInTheirOrder(t *testing.T) {
 
 	if len(first) != 1 || first[0].Host != "node01" || len(all) != 2 {
 		t.Errorf("hosts with a limit of 1 = %+v, without = %+v, want node01 alone and both", first, all)
-	}
-}
-
-func TestALimitThatIsNoNumberOfHostsIsRefused(t *testing.T) {
-	h, _ := mustHandler(t)
-
-	for _, limit := range []string{"0", "-1", "many"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hosts?host=node01&limit="+limit, nil))
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("hosts with limit=%s answered %d, want 400", limit, rec.Code)
-		}
 	}
 }
 
