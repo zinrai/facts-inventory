@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // A request holds a lock on one table of the search index and takes one on
@@ -14,25 +15,13 @@ func TestStartingBesideARequestInFlightFailsNeither(t *testing.T) {
 	config := mustSchema(t)
 	s := mustOpen(t, config)
 	ctx := context.Background()
-	request, err := s.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer request.Rollback(ctx)
-	if _, err := request.Exec(ctx, "LOCK TABLE object_values IN ROW EXCLUSIVE MODE"); err != nil {
-		t.Fatal(err)
-	}
+	request := mustBegin(t, s, pgx.TxOptions{})
+	mustExec(t, request, "LOCK TABLE object_values IN ROW EXCLUSIVE MODE")
 
 	started := make(chan error, 1)
-	go func() {
-		second, err := openStore(ctx, config.Copy())
-		if err == nil {
-			second.close()
-		}
-		started <- err
-	}()
+	go func() { started <- startAndStop(config) }()
 	mustWaitForLock(t, s)
-	_, err = request.Exec(ctx, "LOCK TABLE host_objects IN ROW EXCLUSIVE MODE")
+	_, err := request.Exec(ctx, "LOCK TABLE host_objects IN ROW EXCLUSIVE MODE")
 	if err == nil {
 		err = request.Commit(ctx)
 	}
@@ -47,20 +36,32 @@ func TestStartingBesideARequestInFlightFailsNeither(t *testing.T) {
 
 func TestTablesOfAnEarlierFactsInventoryStopTheStart(t *testing.T) {
 	config := mustSchema(t)
-	ctx := context.Background()
-	conn, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "CREATE TABLE latest (machine_id text, producer text, kind text)"); err != nil {
-		t.Fatal(err)
-	}
+	before := mustOpenPool(t, config)
+	mustExec(t, before, "CREATE TABLE latest (machine_id text, producer text, kind text)")
 
-	s, err := openStore(ctx, config.Copy())
+	s, err := openStore(context.Background(), config.Copy())
 
 	if err == nil {
 		s.close()
 		t.Error("the start went on over a table that keeps records by machine_id")
 	}
+}
+
+func startAndStop(config *pgxpool.Config) error {
+	s, err := openStore(context.Background(), config.Copy())
+	if err == nil {
+		s.close()
+	}
+	return err
+}
+
+// mustOpenPool connects without a store, which would make its tables.
+func mustOpenPool(t *testing.T, config *pgxpool.Config) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.NewWithConfig(context.Background(), config.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestResendShowsInWhenTheHostLastSent(t *testing.T) {
@@ -43,35 +45,35 @@ func TestHostIsKnownByTheNameInItsNewestRecord(t *testing.T) {
 
 func TestRecordsOfAHostArrivingTogetherAreAllSummarized(t *testing.T) {
 	h, s := mustHandler(t)
-	ctx := context.Background()
 	mustPost(t, h, line(hostA, "os", "2026-12-01T00:00:00Z", `{}`))
-	dmi, err := parseRecords([]byte(line(hostA, "dmi", "2026-12-01T00:00:00Z", `{}`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer first.Rollback(ctx)
-	if _, err := lockHosts(ctx, first, dmi); err != nil {
-		t.Fatal(err)
-	}
+	dmi := mustParse(t, line(hostA, "dmi", "2026-12-01T00:00:00Z", `{}`))
+	first := mustBegin(t, s, pgx.TxOptions{})
+	mustLockHosts(t, first, dmi)
 
 	second := make(chan int, 1)
 	go func() { second <- post(h, line(hostA, "cpu", "2026-12-01T00:00:00Z", `{}`)).Code }()
 	mustWaitForLock(t, s)
-	if _, err := addRecords(ctx, first, dmi); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustAddRecords(t, first, dmi)
+	mustCommit(t, first)
 
 	if code := <-second; code != 200 {
 		t.Fatalf("the request that arrived second = %d, want 200", code)
 	}
 	if hosts := mustHosts(t, s, hostsAsked{name: "node01", match: matchIs}); len(hosts) != 1 || hosts[0].Records != 3 {
 		t.Errorf("hosts = %+v, want the host with the records of all three requests", hosts)
+	}
+}
+
+func mustLockHosts(t *testing.T, tx pgx.Tx, records []record) {
+	t.Helper()
+	if _, err := lockHosts(context.Background(), tx, records); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustAddRecords(t *testing.T, tx pgx.Tx, records []record) {
+	t.Helper()
+	if _, err := addRecords(context.Background(), tx, records); err != nil {
+		t.Fatal(err)
 	}
 }

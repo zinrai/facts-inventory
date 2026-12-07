@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -100,6 +101,46 @@ func mustOpen(t *testing.T, config *pgxpool.Config) *store {
 	}
 	t.Cleanup(s.close)
 	return s
+}
+
+// execer is a pool, a connection or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func mustExec(t *testing.T, db execer, sql string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustBegin begins a transaction that is rolled back when the test ends,
+// unless the test committed it.
+func mustBegin(t *testing.T, s *store, options pgx.TxOptions) pgx.Tx {
+	t.Helper()
+	tx, err := s.pool.BeginTx(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback(context.Background()) })
+	return tx
+}
+
+func mustCommit(t *testing.T, tx pgx.Tx) {
+	t.Helper()
+	if err := tx.Commit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustParse(t *testing.T, lines string) []record {
+	t.Helper()
+	records, err := parseRecords([]byte(lines))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
 }
 
 // mustWaitForLock returns once a connection of this test waits for a

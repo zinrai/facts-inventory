@@ -53,9 +53,14 @@ func TestScanThatWasAnsweredLeavesItsPlace(t *testing.T) {
 	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"openssl"}]}`))
 
 	for _, url := range scanRequests(t, h, s) {
-		for range cap(scans) + 1 {
-			get(t, h, url)
-		}
+		getTimes(t, h, url, cap(scans)+1)
+	}
+}
+
+func getTimes(t *testing.T, h http.Handler, url string, n int) {
+	t.Helper()
+	for range n {
+		get(t, h, url)
 	}
 }
 
