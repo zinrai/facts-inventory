@@ -164,37 +164,21 @@ WHERE s.machine_id = $1 ORDER BY l.producer, l.kind`, machineID)
 	return h, err
 }
 
-// removeHost deletes a host with everything kept of it. Here, not by SQL
-// typed against the tables: the count of every object it had goes down
-// with it, in the transaction that deletes it.
+// removeHost deletes a host with its records, at once, and notes it as
+// waiting: the search is told as it is of any change, by the batch that
+// finds the host without records and takes its objects from it.
 func (s *store) removeHost(ctx context.Context, machineID string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `SELECT id FROM hosts WHERE machine_id = $1 FOR UPDATE`, machineID).Scan(&id)
+		err := tx.QueryRow(ctx, `DELETE FROM hosts WHERE machine_id = $1 RETURNING id`, machineID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoHost
 		}
 		if err != nil {
 			return err
 		}
-		had, err := queryIDs(ctx, tx, `SELECT object_id FROM host_objects WHERE host_id = $1`, id)
-		if err != nil {
-			return err
-		}
-		// Every one is there to lock: the host has them.
-		if _, err := lockObjects(ctx, tx, had); err != nil {
-			return err
-		}
-		var moved counts
-		moved.add(had, -1)
-		unused, err := countHosts(ctx, tx, moved)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM hosts WHERE id = $1`, id); err != nil {
-			return err
-		}
-		return deleteObjects(ctx, tx, unused)
+		_, err = tx.Exec(ctx, noteWaiting, []int64{id})
+		return err
 	})
 }
 

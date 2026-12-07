@@ -23,6 +23,9 @@ paths:
         one of its machine_id, producer and kind. A resend changes nothing
         but when the record last arrived, and an older record nothing at
         all. Sending the same lines again is safe.
+
+        A stored record is given out at once. A search finds it shortly
+        after: see waiting_since of /api/search.
       requestBody:
         required: true
         description: >-
@@ -174,8 +177,9 @@ paths:
     delete:
       summary: Delete a host that is gone, with everything kept of it.
       description: |-
-        Its records, and its part in every search. A host that still sends
-        is there again with its next records.
+        Its records at once, and its part in every search shortly after:
+        see waiting_since of /api/search. A host that still sends is there
+        again with its next records.
       parameters:
         - name: machine_id
           in: path
@@ -349,6 +353,8 @@ components:
         truncated:
           description: There were more rows than the 500 sent.
           type: boolean
+        waiting_since:
+          $ref: "#/components/schemas/WaitingSince"
     Row:
       description: |-
         An object the hosts sent, whole, with how many hosts sent the
@@ -370,10 +376,20 @@ components:
         found:
           description: The URL of the row's hosts, to follow as it is.
           type: string
+    WaitingSince:
+      description: |-
+        When the oldest change that is stored and not searched yet was
+        stored: a record, or the deletion of a host. The answer is of what
+        was stored before it, and exact for that moment. Left out when
+        nothing waits: the answer is then of everything stored.
+      type: string
+      format: date-time
     Found:
       type: object
       required: [producer, kind, object, hosts]
       properties:
+        waiting_since:
+          $ref: "#/components/schemas/WaitingSince"
         producer:
           type: string
         kind:

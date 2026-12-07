@@ -50,7 +50,7 @@ func mustHandlerOfScans(t *testing.T) (described, *store, scans) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return described{t: t, h: newHandler(s, scans), asked: &sync.Map{}}, s, scans
+	return described{t: t, h: newHandler(s, scans), s: s, asked: &sync.Map{}}, s, scans
 }
 
 // mustSchema makes a schema of the test's own and returns how to connect
@@ -172,13 +172,31 @@ func mustHosts(t *testing.T, s *store, asked hostsAsked) []hostSummary {
 	return hosts
 }
 
-// mustDelete deletes a host the way a client does.
-func mustDelete(t *testing.T, h http.Handler, machineID string) {
+// mustDelete deletes a host the way a client does, and returns once the
+// search knows.
+func mustDelete(t *testing.T, h described, machineID string) {
 	t.Helper()
 	resp := httptest.NewRecorder()
 	h.ServeHTTP(resp, httptest.NewRequest(http.MethodDelete, "/api/hosts/"+machineID, nil))
 	if resp.Code != http.StatusNoContent {
 		t.Fatalf("DELETE of %s = %d %q, want 204", machineID, resp.Code, resp.Body.String())
+	}
+	mustMakeSearchable(t, h.s)
+}
+
+// mustMakeSearchable makes every record that waits searchable, as
+// makeSearchable does while facts-inventory runs: no test runs it beside
+// itself, so that a test says when the search catches up.
+func mustMakeSearchable(t *testing.T, s *store) {
+	t.Helper()
+	for {
+		n, err := s.indexOnce(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			return
+		}
 	}
 }
 
@@ -261,9 +279,14 @@ func post(h http.Handler, body string) *httptest.ResponseRecorder {
 	return resp
 }
 
-func mustPost(t *testing.T, h http.Handler, body string) {
+// mustPost sends records the way a host does, and returns once they are
+// searchable. post is for a test of the time between.
+func mustPost(t *testing.T, h described, body string) {
 	t.Helper()
 	if resp := post(h, body); resp.Code != http.StatusOK {
 		t.Fatalf("response = %d %q, want 200", resp.Code, resp.Body.String())
 	}
+	mustMakeSearchable(t, h.s)
 }
+
+const openssl301 = `{"packages":[{"name":"openssl","version":"3.0.1"}]}`

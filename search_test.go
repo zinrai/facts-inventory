@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 )
 
 func TestSearchFindsAnObjectAndCountsItsHosts(t *testing.T) {
@@ -255,45 +255,6 @@ func TestTwoHostsOfOneRequestThatLoseAnObjectAreBothOffItsCount(t *testing.T) {
 	}
 }
 
-func TestHostsThatGainAndLoseOneObjectAtOnceLeaveItsCountRight(t *testing.T) {
-	h, s := mustHandler(t)
-	const hosts, rounds = 8, 20
-	with, without := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`, `{"packages":[]}`
-	at := func(n int, data string, minute int) string {
-		return strings.Replace(lineOf(n+1, "dpkg", data), "2026-12-01T00:00:00Z", fmt.Sprintf("2026-12-01T00:%02d:00Z", minute), 1)
-	}
-	failed := make(chan string, hosts*rounds)
-	var wg sync.WaitGroup
-	for n := range hosts {
-		wg.Go(func() {
-			for round := range rounds {
-				// Half of the hosts gain the object while the other half
-				// lose it, so that the last host to lose it deletes it as
-				// another stores it.
-				data := []string{with, without}[(round+n)%2]
-				if resp := post(h, at(n, data, round)); resp.Code != http.StatusOK {
-					failed <- fmt.Sprintf("host %d round %d: %d %s", n+1, round, resp.Code, resp.Body.String())
-				}
-			}
-		})
-	}
-	wg.Wait()
-	close(failed)
-	for n := range hosts {
-		mustPost(t, h, at(n, with, rounds))
-	}
-
-	for f := range failed {
-		t.Error(f)
-	}
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != hosts {
-		t.Errorf("rows = %+v, want openssl once with all %d hosts, which all have it in the end", rows, hosts)
-	}
-	if objects, links := countRows(t, s, "objects"), countRows(t, s, "host_objects"); objects != 1 || links != hosts {
-		t.Errorf("objects = %d, links = %d; want 1 and %d", objects, links, hosts)
-	}
-}
-
 // What the tests read of an object.
 
 func (n node) Text() string { return n.scalar }
@@ -305,4 +266,30 @@ func (n node) Get(key string) node {
 		}
 	}
 	return node{}
+}
+
+func TestSearchTellsSinceWhenWhatItDoesNotKnowYetHasWaited(t *testing.T) {
+	h, s := mustHandler(t)
+	before := time.Now().Add(-time.Minute)
+
+	post(h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", openssl301))
+
+	for _, url := range []string{"/api/search?q=openssl", "/api/found?producer=hostfacts&kind=dpkg&object=%7B%7D"} {
+		if since := waitingSince(t, h, url); since == nil || since.Before(before) || since.After(time.Now().Add(time.Minute)) {
+			t.Errorf("%s: waiting_since = %v, want about now: a record waits", url, since)
+		}
+	}
+	mustMakeSearchable(t, s)
+	if since := waitingSince(t, h, "/api/search?q=openssl"); since != nil {
+		t.Errorf("waiting_since = %v once nothing waits, want it left out", since)
+	}
+}
+
+func waitingSince(t *testing.T, h http.Handler, url string) *time.Time {
+	t.Helper()
+	var answer struct {
+		WaitingSince *time.Time `json:"waiting_since"`
+	}
+	mustDecode(t, get(t, h, url), &answer)
+	return answer.WaitingSince
 }

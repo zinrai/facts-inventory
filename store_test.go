@@ -8,9 +8,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// A request holds a lock on one table of the search index and takes one on
-// another, as storing a record does, while a second facts-inventory starts
-// on the same database.
+// A transaction holds a lock on one table of the search index and takes
+// one on another, as making records searchable does, while a second
+// facts-inventory starts on the same database.
 func TestStartingBesideARequestInFlightFailsNeither(t *testing.T) {
 	config := mustSchema(t)
 	s := mustOpen(t, config)

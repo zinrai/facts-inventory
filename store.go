@@ -36,8 +36,9 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 }
 
 // prepare makes the database ready for requests. Nothing is made from the
-// records here: what is derived from a record is derived when it arrives,
-// so a start takes as long with a hundred thousand hosts as with none.
+// records here: what is derived from a record is derived after it
+// arrives, by makeSearchable, so a start takes as long with a hundred
+// thousand hosts as with none.
 func (s *store) prepare(ctx context.Context) error {
 	if err := s.refuseTablesOfBefore(ctx); err != nil {
 		return err
@@ -46,16 +47,17 @@ func (s *store) prepare(ctx context.Context) error {
 }
 
 // refuseTablesOfBefore stops on the tables of a facts-inventory that kept
-// the records by machine_id, a host's own values with its links, or the
-// objects without what their records named per host. Each by a column it
-// had and this one has not. No migration: the hosts send their records
-// again, and a database made again holds in a day what this one held.
+// the records by machine_id, a host's own values with its links, the
+// objects with what their records named per host, or the objects as
+// jsonb. Each by a column it had and this one has not. No migration: the
+// hosts send their records again, and a database made again holds in a
+// day what this one held.
 func (s *store) refuseTablesOfBefore(ctx context.Context) error {
 	var before bool
 	err := s.pool.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = current_schema()
-                 AND (table_name, column_name) IN (('latest', 'machine_id'), ('host_objects', 'own'), ('objects', 'per_host')))`).Scan(&before)
+                 AND (table_name, column_name) IN (('latest', 'machine_id'), ('host_objects', 'own'), ('objects', 'per_host'), ('objects', 'obj')))`).Scan(&before)
 	if err != nil {
 		return err
 	}

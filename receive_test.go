@@ -109,3 +109,31 @@ func TestTheSchemaSaysOfDataOnlyThatItIsAnObject(t *testing.T) {
 		t.Errorf("data in record.schema.json = %v, want a type of object and a description alone: what else it says of data is not checked", data)
 	}
 }
+
+func TestRecordIsGivenOutAtOnceAndFoundOnceItWasMadeSearchable(t *testing.T) {
+	h, s := mustHandler(t)
+
+	post(h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", openssl301))
+
+	if records := get(t, h, "/api/records?machine_id="+hostA); !strings.Contains(records, "3.0.1") {
+		t.Errorf("records of the host = %q, want the record it just sent", records)
+	}
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 0 {
+		t.Errorf("rows before the record was made searchable = %+v, want none: a request does not wait for the search", rows)
+	}
+	mustMakeSearchable(t, s)
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+		t.Errorf("rows after = %+v, want openssl on the host", rows)
+	}
+}
+
+func TestRecordWhoseDataDidNotChangeDoesNotWait(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", openssl301))
+
+	post(h, line(hostA, "dpkg", "2026-12-02T00:00:00Z", openssl301))
+
+	if n := countRows(t, s, "waiting"); n != 0 {
+		t.Errorf("waiting = %d, want none: hosts send unchanged facts every day", n)
+	}
+}

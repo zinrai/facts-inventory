@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -26,14 +27,20 @@ type foundHost struct {
 	Host      string `json:"host"`
 }
 
-// foundHosts are the hosts of an object. From the index of host_objects,
+// foundHosts are the hosts of an object. From the key of host_objects,
 // which has the hosts of an object side by side; the table has them a
-// page apart.
+// page apart. A host that was deleted and is not yet taken out of the
+// search has no row in hosts, and is not answered.
 const foundHosts = `
 SELECT s.machine_id, s.host
 FROM objects o JOIN host_objects h ON h.object_id = o.id JOIN hosts s ON s.id = h.host_id
-WHERE o.producer = $1 AND o.kind = $2 AND md5(o.obj::text) = md5($3::jsonb::text)
+WHERE o.key = $1
 ORDER BY s.host, s.machine_id`
+
+func (f foundQuery) key() []byte {
+	key := keyOf(f.Producer, f.Kind, f.Object)
+	return key[:]
+}
 
 // fewHosts is how many hosts a row may have and be answered as a request
 // by a key is: as many as the rows of a search. Reading them is as
@@ -45,9 +52,7 @@ const fewHosts = 500
 // one that is not kept.
 func (s *store) hostsOf(ctx context.Context, f foundQuery) (int, error) {
 	var n int
-	err := s.pool.QueryRow(ctx, `
-SELECT hosts FROM objects
-WHERE producer = $1 AND kind = $2 AND md5(obj::text) = md5($3::jsonb::text)`, f.Producer, f.Kind, f.Object.JSON()).Scan(&n)
+	err := s.pool.QueryRow(ctx, `SELECT hosts FROM objects WHERE key = $1`, f.key()).Scan(&n)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -55,7 +60,7 @@ WHERE producer = $1 AND kind = $2 AND md5(obj::text) = md5($3::jsonb::text)`, f.
 }
 
 func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, error) {
-	rows, err := s.pool.Query(ctx, foundHosts, f.Producer, f.Kind, f.Object.JSON())
+	rows, err := s.pool.Query(ctx, foundHosts, f.key())
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +100,11 @@ func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	since, err := s.waitingSince(r.Context())
+	if err != nil {
+		serverError(w, "reading hosts", err)
+		return
+	}
 	n, err := s.hostsOf(r.Context(), f)
 	if err != nil {
 		serverError(w, "reading hosts", err)
@@ -115,9 +125,10 @@ func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		return
 	}
 	writeJSON(w, struct {
-		Producer string          `json:"producer"`
-		Kind     string          `json:"kind"`
-		Object   json.RawMessage `json:"object"`
-		Hosts    []foundHost     `json:"hosts"`
-	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(hosts)})
+		Producer     string          `json:"producer"`
+		Kind         string          `json:"kind"`
+		Object       json.RawMessage `json:"object"`
+		Hosts        []foundHost     `json:"hosts"`
+		WaitingSince *time.Time      `json:"waiting_since,omitempty"`
+	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(hosts), since})
 }

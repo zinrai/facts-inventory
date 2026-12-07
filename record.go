@@ -64,7 +64,7 @@ func parseRecords(body []byte) ([]record, error) {
 	var records []record
 	// A file holds one record of a kind of a producer for a host. A
 	// second is refused, not taken for the newer of the two: whoever put
-	// two days' files together is told, and no record is indexed against
+	// two days' files together is told, and no record is compared with
 	// another of the same request.
 	lineOf := map[[3]string]int{}
 	for i, line := range bytes.Split(body, []byte("\n")) {
@@ -106,7 +106,7 @@ func parseRecord(line []byte) (record, error) {
 //
 // By jsontext as it comes, here and wherever a record is read again:
 // names twice in one object and strings that are not UTF-8 are refused,
-// so that what is stored is what can be read again.
+// so that what is stored is what makeSearchable can read.
 func readRecord(line []byte) (map[string]any, []byte, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(line))
 	if dec.PeekKind() != '{' {

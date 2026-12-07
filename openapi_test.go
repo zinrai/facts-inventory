@@ -45,7 +45,7 @@ func loadSpecification() (*openapi3.T, routers.Router) {
 func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 	h, _ := mustHandler(t)
 	pkg := `{"packages":[{"name":"openssl","version":"3.0.1"}]}`
-	post(h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", pkg)+line(hostB, "dpkg", "2026-12-01T00:00:00Z", pkg))
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", pkg)+line(hostB, "dpkg", "2026-12-01T00:00:00Z", pkg))
 	var search struct {
 		Rows []struct {
 			Found string `json:"found"`
@@ -106,6 +106,9 @@ func operationsOf(path string, item *openapi3.PathItem) []string {
 type described struct {
 	t *testing.T
 	h http.Handler
+	// s is the store behind h, for the helpers that make what a test
+	// sent searchable.
+	s *store
 	// asked is the operations that were answered. A sync.Map, not a map:
 	// a test asks from several goroutines at once.
 	asked *sync.Map

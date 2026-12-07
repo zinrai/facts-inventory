@@ -45,13 +45,13 @@ $ facts-inventory -version
 - `-max-connections N` (required): how many connections to the PostgreSQL
   this process takes at most.
 - `-max-scans N` (required): how many scans this process serves at once,
-  at least 1 and fewer than `-max-connections`; see [Scans](#scans).
+  at least 1 and at most `-max-connections` less 2; see [Scans](#scans).
 
-Neither number has a default: several facts-inventory share one
-PostgreSQL, and what it is sized for is known to whoever runs them. With
-R of them running, the PostgreSQL gets up to `R x -max-connections`
-connections, which must fit in its `max_connections`, and serves up to
-`R x -max-scans` scans at once.
+None of them has a default: several facts-inventory share one
+PostgreSQL, and what it is sized for is known to whoever runs them.
+With R of them running, the PostgreSQL gets up to
+`R x -max-connections` connections, which must fit in its
+`max_connections`, and serves up to `R x -max-scans` scans at once.
 
 facts-inventory speaks plain HTTP, with no TLS, authentication or
 authorization. Listen on a loopback or
@@ -90,9 +90,21 @@ together sends the newest of each.
   again is safe.
 - `422`: a line does not conform, or is a second record of its kind for
   its host, and nothing was stored. The body names the line and what is
-  wrong with it.
+  wrong with it. A line is one JSON object in UTF-8, with no name twice
+  in an object.
 - `413`: the body is larger than 32 MiB.
 - `500`: storing failed, and nothing was stored; send the lines again.
+
+A request is answered as soon as its records are stored. They are given
+out at once, by `/api/records` and `/api/hosts`. The search is made of
+them afterwards, a batch of hosts at a time, and is behind what is
+stored by as long as that takes: a second or so, and longer while more
+hosts send changed records than are made searchable. It tells how far:
+see [Search](#search).
+
+Nothing is refused for it: what waits is stored, and is made searchable
+in the order it came. Records whose data did not change, which is most
+records of most days, wait for nothing.
 
 ## Reading
 
@@ -150,8 +162,9 @@ generated and received, which the records themselves cannot tell. `404`
 when no record of the host is kept.
 
 `DELETE /api/hosts/MACHINE_ID` deletes a host that is gone, with its
-records and its part in every search: `204`, or `404` when no record of it
-is kept. A host that still sends is there again with its next records.
+records at once and its part in every search shortly after, as a record
+that changed: `204`, or `404` when no record of it is kept. A host that
+still sends is there again with its next records.
 
 ### Search
 
@@ -179,6 +192,11 @@ The answer has `rows`, by producer and kind, those most hosts have first.
 Each row is an `object` the hosts sent, whole, such as one package at one
 version, with how many `hosts` sent the identical one. `truncated` tells
 that there were more than 500 rows.
+
+`waiting_since` tells how far behind the search is: when the oldest
+change that is stored and not searched yet was stored. The rows and
+their counts are of what was stored before it, and exact for that
+moment. It is left out when nothing waits. `/api/found` tells it too.
 
 A row's `found` is the URL of its hosts. Follow it as it is; what it is
 made of may change. `GET /api/found?...` answers the row again, with its
@@ -219,7 +237,8 @@ is being served.
 once, with `Retry-After`, and is to be asked again: nothing is wrong with
 it. It is not kept waiting, so that whatever is pressed many times over,
 a request for one host, an exact search and the records arriving are
-served meanwhile, by the connections the scans leave.
+served meanwhile, by the connections the scans leave. One connection is
+left for making the records searchable, and one at least for the rest.
 
 The bound is of one process. No process knows of the scans of another.
 
@@ -231,29 +250,38 @@ with a `limit` when it shows only some.
 
 facts-inventory creates its tables on start, if they are missing; see
 [schema.sql](schema.sql). It makes nothing else on start: what is derived
-from a record is derived when it arrives.
+from a record is derived after it arrives.
 
 - `hosts`: a row per `machine_id`, with what `GET /api/hosts` answers of the
-  host. Everything else kept of a host hangs from its row.
+  host. Its records hang from its row.
 - `latest`: the newest record of each host, `producer` and `kind`: what
   every host runs now, not what it ran before. `line` is the record as the
   host sent it.
-- `objects`, `host_objects` and `object_values`: the search index. Every
-  distinct object in the records that has a string of its own, once; how
-  many hosts have it; which host has which; and the string values a
-  search finds it by. It is made again for a record when its data
-  changes, and only then: hosts resend unchanged facts every day. An
-  object no host has any more is deleted.
+- `waiting`: the hosts with a change the search does not know yet.
+- `objects`, `host_objects`, `object_values` and `indexed`: the search
+  index. Every distinct object in the records that has a value to find
+  it by, once; how many hosts have it; which host has which; the string
+  values a search finds it by; and what the index holds of each record.
+  It is made again for a record when its data changes, and only then:
+  hosts resend unchanged facts every day. An object no host has any more
+  is deleted.
 
 Every request is stored in one transaction: a request that fails stores
 nothing, and the host sends it again on its next run. The requests about
 one host take turns.
 
-`jsonb` cannot hold `\u0000`; a record with it in `data` is not stored, and
-the request fails with 500.
+The search index is written for a batch of waiting hosts at a time, in one
+transaction: a search sees each of them as it was or as it is, never
+between. One facts-inventory at a time does it, of all that run on the
+database, and how many hosts a second it makes searchable does not grow
+with their number; storing records does. A host that is new, or changed
+most of what it has, takes the longest; one that changed a few packages
+little; one that changed nothing does not wait at all.
 
-A database that holds the tables of a facts-inventory before this one kept
-the records as it does is refused on start. Give an empty one: the hosts
+A value with `\u0000` in it is in its record and is not searched for.
+
+A database that holds the tables of a facts-inventory that kept the
+records another way is refused on start. Give an empty one: the hosts
 send their records again, and it holds in a day what the other held.
 
 ## Development

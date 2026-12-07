@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -67,6 +69,21 @@ func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, boo
 	return found, false, nil
 }
 
+// waitingSince is when the record that waits longest to be made
+// searchable was stored; nil when none waits. What was stored before it
+// is what a search answers from, and its counts are exact for that
+// moment. Read before the search, not after: a batch that ends between
+// the two then makes the answer newer than it says, not older.
+func (s *store) waitingSince(ctx context.Context) (*time.Time, error) {
+	var since time.Time
+	err := s.pool.QueryRow(ctx, `SELECT since FROM waiting ORDER BY seq LIMIT 1`).Scan(&since)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	since = since.UTC()
+	return &since, err
+}
+
 // getSearch answers the objects that have a value, with their hosts
 // counted: GET /api/search?q=VALUE[&match=prefix]. A row's found is the URL of its
 // hosts, for a client to follow as it is: what makes a row may change.
@@ -91,6 +108,11 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		return
 	}
 	defer scans.leave(isScan)
+	since, err := s.waitingSince(r.Context())
+	if err != nil {
+		serverError(w, "searching", err)
+		return
+	}
 	rows, truncated, err := s.search(r.Context(), q, m)
 	if err != nil {
 		serverError(w, "searching", err)
@@ -104,9 +126,10 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		Found    string          `json:"found"`
 	}
 	out := struct {
-		Rows      []row `json:"rows"`
-		Truncated bool  `json:"truncated"`
-	}{Rows: []row{}, Truncated: truncated}
+		Rows         []row      `json:"rows"`
+		Truncated    bool       `json:"truncated"`
+		WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	}{Rows: []row{}, Truncated: truncated, WaitingSince: since}
 	for _, f := range rows {
 		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), f.Hosts, f.FoundURL()})
 	}

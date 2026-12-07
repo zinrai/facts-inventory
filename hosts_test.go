@@ -120,3 +120,20 @@ func TestHostsThatSentSinceATimeAreNotGivenOutByThatAlone(t *testing.T) {
 		t.Errorf("hosts by received_since alone answered %d, want 400: they are nearly every host", rec.Code)
 	}
 }
+
+func TestHostDeletedAndSendingAgainBeforeTheSearchKnowsIsCountedOnce(t *testing.T) {
+	h, s := mustHandler(t)
+	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", openssl301)+line(hostB, "dpkg", "2026-12-01T00:00:00Z", openssl301))
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/api/hosts/"+hostA, nil))
+	post(h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", openssl301))
+	mustMakeSearchable(t, s)
+
+	rows := mustSearch(t, s, "openssl", matchIs)
+	if len(rows) != 1 || rows[0].Hosts != 2 {
+		t.Fatalf("rows = %+v, want openssl on 2 hosts: the one that was deleted is there again, once", rows)
+	}
+	if hosts, links := mustFound(t, h, rows[0]), countRows(t, s, "host_objects"); len(hosts) != 2 || links != 2 {
+		t.Errorf("hosts = %+v, links = %d; want 2 and 2", hosts, links)
+	}
+}
