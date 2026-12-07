@@ -38,8 +38,8 @@ func run() error {
 		printVersion()
 		return nil
 	}
-	if *listen == "" || *database == "" || *maxConnections == 0 || *maxScans == 0 {
-		return fmt.Errorf("-listen, -database, -max-connections and -max-scans are required; %s", usage)
+	if missing := missingFlags(*listen, *database, *maxConnections, *maxScans); len(missing) > 0 {
+		return fmt.Errorf("%s required and not given; %s", strings.Join(missing, ", "), usage)
 	}
 	config, err := poolConfig(*database, *maxConnections)
 	if err != nil {
@@ -54,7 +54,34 @@ func run() error {
 		return err
 	}
 	defer s.close()
-	return serve(&http.Server{Addr: *listen, Handler: newHandler(s, scans), ReadHeaderTimeout: 10 * time.Second})
+	return serve(&http.Server{Addr: *listen, Handler: newHandler(s, scans), ReadHeaderTimeout: headerWait})
+}
+
+// headerWait is how long a client may take to send the head of its
+// request. One that connects and sends nothing would otherwise hold its
+// connection for as long as it likes.
+const headerWait = 10 * time.Second
+
+// missingFlags names the flags that were not given. Each by its name,
+// not all four whichever is missing: whoever starts it is told what to
+// add.
+func missingFlags(listen, database string, maxConnections, maxScans int) []string {
+	flags := []struct {
+		name  string
+		given bool
+	}{
+		{"-listen", listen != ""},
+		{"-database", database != ""},
+		{"-max-connections", maxConnections != 0},
+		{"-max-scans", maxScans != 0},
+	}
+	var missing []string
+	for _, f := range flags {
+		if !f.given {
+			missing = append(missing, f.name)
+		}
+	}
+	return missing
 }
 
 // poolConfig is how the connections to the PostgreSQL are made, at most
