@@ -67,6 +67,23 @@ facts-inventory stops on SIGINT or SIGTERM, after the requests in flight
 finish or after 30 seconds, whichever comes first. A client that stops
 reading an answer for 30 seconds is cut off.
 
+## systemd
+
+[systemd/facts-inventory.service](systemd/facts-inventory.service) runs
+facts-inventory as a user systemd makes for the run, which has no home and
+so no `~/.pgpass`: the password is read from `/etc/facts-inventory/pgpass`
+instead, a line of the form of `~/.pgpass` that root alone reads. Put the
+unit in `/etc/systemd/system/`, set the flags in its `ExecStart`, write the
+password and start it:
+
+```bash
+$ sudo install -m 644 facts-inventory.service /etc/systemd/system/
+$ sudo install -d -m 700 /etc/facts-inventory
+$ echo 'db.example.com:5432:facts:facts:PASSWORD' | sudo install -m 600 /dev/stdin /etc/facts-inventory/pgpass
+$ sudo systemctl daemon-reload
+$ sudo systemctl enable --now facts-inventory
+```
+
 ## Receiving
 
 Hosts send their records with whatever HTTP client they have; anything that

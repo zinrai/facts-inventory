@@ -1,0 +1,18 @@
+[Unit]
+Description=facts-inventory
+Documentation=https://github.com/zinrai/facts-inventory
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+ExecStart=/usr/bin/facts-inventory -listen 127.0.0.1:8080 \
+    -database postgres://facts@db.example.com/facts \
+    -max-connections 10 -max-scans 4
+DynamicUser=yes
+# The password from a file only root reads, not from ~/.pgpass: a user
+# made for the run has no home.
+LoadCredential=pgpass:/etc/facts-inventory/pgpass
+Environment=PGPASSFILE=%d/pgpass
+
+[Install]
+WantedBy=multi-user.target
