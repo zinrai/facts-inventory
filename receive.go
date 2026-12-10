@@ -82,7 +82,10 @@ func addRecords(ctx context.Context, tx pgx.Tx, records []record) (addResult, er
 	if _, err := tx.Exec(ctx, noteWaiting, slices.Compact(changed)); err != nil {
 		return addResult{}, err
 	}
-	return res, summarizeHosts(ctx, tx, hosts)
+	if _, err := tx.Exec(ctx, summarize, hosts.all()); err != nil {
+		return addResult{}, err
+	}
+	return res, nil
 }
 
 type hostIDs map[string]int64
@@ -105,7 +108,7 @@ func firstRecords(records []record) []record {
 }
 
 // insertHosts makes the rows of the hosts not known yet. What a row tells
-// of its host is the record's own until summarizeHosts, in the same
+// of its host is the record's own until summarize, in the same
 // transaction, tells it from all the host's records.
 const insertHosts = `
 INSERT INTO hosts (machine_id, host, last_generated_at, last_received_at, records,

@@ -1,11 +1,5 @@
 package main
 
-import (
-	"context"
-
-	"github.com/jackc/pgx/v5"
-)
-
 // summarize tells of the hosts from their records. From every record of a
 // host, not from the one that arrived: which record is the oldest, and
 // how many there are, is not known from one. A host's name is the one in
@@ -25,8 +19,3 @@ FROM (
     FROM latest WHERE host_id = ANY($1) GROUP BY host_id
 ) s
 WHERE h.id = s.host_id`
-
-func summarizeHosts(ctx context.Context, tx pgx.Tx, ids hostIDs) error {
-	_, err := tx.Exec(ctx, summarize, ids.all())
-	return err
-}
