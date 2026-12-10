@@ -12,14 +12,3 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
-
-  facts-inventory:
-    build: .
-    command: ["-listen", "0.0.0.0:8080", "-database", "postgres://facts@postgres/facts", "-max-connections", "4", "-max-scans", "2"]
-    environment:
-      PGPASSWORD: facts
-    ports:
-      - 127.0.0.1:8080:8080
-    depends_on:
-      postgres:
-        condition: service_healthy

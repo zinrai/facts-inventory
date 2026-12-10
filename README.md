@@ -299,15 +299,16 @@ A value with `\u0000` in it is in its record and is not searched for.
 
 ## Development
 
-[docker-compose.yml](docker-compose.yml) runs facts-inventory, built from
-this tree, on 127.0.0.1:8080, with PostgreSQL on 127.0.0.1:5432 whose
-password, `facts`, is for development only:
+[docker-compose.yml](docker-compose.yml) runs PostgreSQL on
+127.0.0.1:5432, whose password, `facts`, is for development only. Start it,
+and facts-inventory built from this tree on 127.0.0.1:8080:
 
 ```bash
-$ docker compose up -d --build --wait
+$ docker compose up -d --wait
+$ go build
+$ PGPASSWORD=facts ./facts-inventory -listen 127.0.0.1:8080 \
+    -database postgres://facts@127.0.0.1/facts -max-connections 4 -max-scans 2
 ```
-
-The image is for development; releases ship the binary and packages only.
 
 [examples/](examples) holds five groups of fictional hosts, 5000 in all,
 each as the record files of one host and the names of the hosts like it:
@@ -339,7 +340,7 @@ $ curl -s 'http://127.0.0.1:8080/api/search?q=openssl'
 To try hosts like yours, take the record files of one of them as the
 template, as facts-fixture shows.
 
-Stop it and drop its data:
+Stop facts-inventory with Ctrl-C, then PostgreSQL, and drop its data:
 
 ```bash
 $ docker compose down -v
@@ -349,7 +350,7 @@ The tests need a PostgreSQL database they may create schemas in, given as
 `FACTS_INVENTORY_TEST_DATABASE`, such as the one above:
 
 ```bash
-$ docker compose up -d --wait postgres
+$ docker compose up -d --wait
 $ FACTS_INVENTORY_TEST_DATABASE=postgres://facts:facts@localhost/facts go test ./...
 ```
 
