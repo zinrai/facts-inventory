@@ -133,5 +133,9 @@ func serve(ctx context.Context, server *http.Server) error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return server.Shutdown(shutdown)
+	err := server.Shutdown(shutdown)
+	// Closed, not left to run on: a request still in flight holds its
+	// connection to the PostgreSQL, and closing the store waits for it.
+	server.Close()
+	return err
 }
