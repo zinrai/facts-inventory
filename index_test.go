@@ -10,7 +10,7 @@ func TestRecordThatCannotBeReadKeepsNoOtherFromBeingFound(t *testing.T) {
 
 	mustMakeSearchable(t, s)
 
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("rows = %+v, want openssl on the host whose record can be read", rows)
 	}
 	if n := countRows(t, s, "waiting"); n != 0 {

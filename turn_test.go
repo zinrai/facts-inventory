@@ -24,14 +24,14 @@ func TestRecordStoredWhileItsHostIsMadeSearchableIsFoundAfterTheNextBatch(t *tes
 	mustIndexBatch(t, batch)
 	mustCommit(t, batch)
 
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Object.Get("version").Text() != "3.0.1" {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || textOf(rows[0].object, "version") != "3.0.1" {
 		t.Errorf("rows after the batch = %+v, want 3.0.1, which it read", rows)
 	}
 	if since := waitingSince(t, h, "/api/search?q=openssl"); since == nil {
 		t.Error("waiting_since is left out, want it told: the record of 12-02 still waits")
 	}
 	mustMakeSearchable(t, s)
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 || rows[0].Object.Get("version").Text() != "3.0.2" {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].hosts != 1 || textOf(rows[0].object, "version") != "3.0.2" {
 		t.Errorf("rows after the next = %+v, want 3.0.2 alone", rows)
 	}
 }
@@ -67,7 +67,7 @@ func TestTwoThatMakeRecordsSearchableAtOnceLeaveTheCountsRight(t *testing.T) {
 	for f := range failed {
 		t.Error(f)
 	}
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != hosts {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].hosts != hosts {
 		t.Errorf("rows = %+v, want openssl once with all %d hosts, which all have it in the end", rows, hosts)
 	}
 	if objects, links := countRows(t, s, "objects"), countRows(t, s, "host_objects"); objects != 1 || links != hosts {

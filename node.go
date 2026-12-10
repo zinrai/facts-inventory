@@ -29,8 +29,8 @@ const (
 )
 
 type member struct {
-	Key   string
-	Value node
+	key   string
+	value node
 }
 
 func parseNode(b []byte) (node, error) {
@@ -91,7 +91,7 @@ func decodeObject(dec *jsontext.Decoder) (node, error) {
 		if err != nil {
 			return node{}, err
 		}
-		n.members = append(n.members, member{Key: key, Value: v})
+		n.members = append(n.members, member{key: key, value: v})
 	}
 	_, err := dec.ReadToken()
 	return n, err
@@ -110,10 +110,10 @@ func decodeArray(dec *jsontext.Decoder) (node, error) {
 	return n, err
 }
 
-func (n node) IsObject() bool { return n.kind == objectNode }
+func (n node) isObject() bool { return n.kind == objectNode }
 
-// JSON keeps the producer's order of members, which jsonb would not.
-func (n node) JSON() string {
+// jsonText keeps the producer's order of members, which jsonb would not.
+func (n node) jsonText() string {
 	return string(n.appendJSON(nil, false))
 }
 
@@ -149,16 +149,16 @@ func (n node) appendObject(b []byte, inKeyOrder bool) []byte {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		b = appendQuoted(b, m.Key)
+		b = appendQuoted(b, m.key)
 		b = append(b, ':')
-		b = m.Value.appendJSON(b, inKeyOrder)
+		b = m.value.appendJSON(b, inKeyOrder)
 	}
 	return append(b, '}')
 }
 
 func byKey(members []member) []member {
 	sorted := slices.Clone(members)
-	slices.SortStableFunc(sorted, func(a, b member) int { return cmp.Compare(a.Key, b.Key) })
+	slices.SortStableFunc(sorted, func(a, b member) int { return cmp.Compare(a.key, b.key) })
 	return sorted
 }
 
@@ -186,7 +186,7 @@ func (n node) walk(f func(node)) {
 		f(n)
 	}
 	for _, m := range n.members {
-		m.Value.walk(f)
+		m.value.walk(f)
 	}
 	for _, item := range n.items {
 		item.walk(f)
@@ -199,7 +199,7 @@ func (n node) walk(f func(node)) {
 func (n node) texts() []string {
 	var texts []string
 	for _, m := range n.members {
-		texts = append(texts, m.Value.strings()...)
+		texts = append(texts, m.value.strings()...)
 	}
 	return texts
 }

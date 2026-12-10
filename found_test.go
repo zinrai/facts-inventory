@@ -18,7 +18,7 @@ func TestRowLeadsToTheHostsThatSentItsObjectAndNoOther(t *testing.T) {
 
 	rows := mustSearch(t, s, "10.3.", matchPrefix)
 
-	if len(rows) != 1 || rows[0].Hosts != 3 {
+	if len(rows) != 1 || rows[0].hosts != 3 {
 		t.Fatalf("rows = %+v, want one row of the 3 hosts with 10.3.0.0", rows)
 	}
 	hosts := mustFound(t, h, rows[0])
@@ -35,7 +35,7 @@ func TestRowLeadsToTheHostsThatSentItsObjectAndNoOther(t *testing.T) {
 func mustFound(t *testing.T, h http.Handler, row searchRow) []foundHost {
 	t.Helper()
 	resp := httptest.NewRecorder()
-	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, row.FoundURL(), nil))
+	h.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, row.foundURL(), nil))
 	if resp.Code != http.StatusOK {
 		t.Fatalf("found = %d %q", resp.Code, resp.Body.String())
 	}

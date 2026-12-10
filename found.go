@@ -15,9 +15,9 @@ import (
 // value searched for: the hosts of an object are those that sent it,
 // whatever led to it.
 type foundQuery struct {
-	Producer string
-	Kind     string
-	Object   node
+	producer string
+	kind     string
+	object   node
 }
 
 // foundHost is a host that has what a row describes. Only what names it:
@@ -38,7 +38,7 @@ WHERE o.key = $1
 ORDER BY s.host, s.machine_id`
 
 func (f foundQuery) key() []byte {
-	key := keyOf(f.Producer, f.Kind, f.Object)
+	key := keyOf(f.producer, f.kind, f.object)
 	return key[:]
 }
 
@@ -71,21 +71,21 @@ func (s *store) foundHosts(ctx context.Context, f foundQuery) ([]foundHost, erro
 	})
 }
 
-// FoundURL names the row's hosts: what a row is goes through the query
+// foundURL names the row's hosts: what a row is goes through the query
 // string, so that the server keeps nothing between the two requests.
-func (r searchRow) FoundURL() string {
+func (r searchRow) foundURL() string {
 	v := url.Values{}
-	v.Set("producer", r.Producer)
-	v.Set("kind", r.Kind)
-	v.Set("object", r.Object.JSON())
+	v.Set("producer", r.producer)
+	v.Set("kind", r.kind)
+	v.Set("object", r.object)
 	return "/api/found?" + v.Encode()
 }
 
 func parseFoundQuery(v url.Values) (foundQuery, error) {
-	f := foundQuery{Producer: v.Get("producer"), Kind: v.Get("kind")}
+	f := foundQuery{producer: v.Get("producer"), kind: v.Get("kind")}
 	var err error
-	f.Object, err = parseNode([]byte(v.Get("object")))
-	if err != nil || !f.Object.IsObject() || f.Producer == "" || f.Kind == "" {
+	f.object, err = parseNode([]byte(v.Get("object")))
+	if err != nil || !f.object.isObject() || f.producer == "" || f.kind == "" {
 		return f, errors.New("producer, kind and object are required, as the found of a search row has them")
 	}
 	return f, nil
@@ -130,5 +130,5 @@ func getFound(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		Object       json.RawMessage `json:"object"`
 		Hosts        []foundHost     `json:"hosts"`
 		WaitingSince *time.Time      `json:"waiting_since,omitempty"`
-	}{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), orEmpty(hosts), since})
+	}{f.producer, f.kind, json.RawMessage(f.object.jsonText()), orEmpty(hosts), since})
 }

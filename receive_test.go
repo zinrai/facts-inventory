@@ -122,7 +122,7 @@ func TestRecordIsGivenOutAtOnceAndFoundOnceItWasMadeSearchable(t *testing.T) {
 		t.Errorf("rows before the record was made searchable = %+v, want none: a request does not wait for the search", rows)
 	}
 	mustMakeSearchable(t, s)
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("rows after = %+v, want openssl on the host", rows)
 	}
 }

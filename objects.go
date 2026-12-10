@@ -56,7 +56,7 @@ func indexedObjects(producer, kind string, data node) []object {
 			return
 		}
 		key := keyOf(producer, kind, o)
-		byKey[key] = object{key: key, written: o.JSON(), values: values}
+		byKey[key] = object{key: key, written: o.jsonText(), values: values}
 	})
 	return slices.Collect(maps.Values(byKey))
 }

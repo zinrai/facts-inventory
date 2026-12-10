@@ -20,10 +20,10 @@ const searchLimit = 500
 // searchRow is an object the hosts sent that has the value, whole, and
 // how many hosts sent the identical one.
 type searchRow struct {
-	Producer string
-	Kind     string
-	Object   node
-	Hosts    int
+	producer string
+	kind     string
+	object   string
+	hosts    int
 }
 
 // searchSQL finds the objects that have the value: every one several
@@ -52,12 +52,7 @@ func (s *store) search(ctx context.Context, q string, m match) ([]searchRow, boo
 	}
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (searchRow, error) {
 		var r searchRow
-		var written string
-		if err := row.Scan(&r.Producer, &r.Kind, &written, &r.Hosts); err != nil {
-			return r, err
-		}
-		var err error
-		r.Object, err = parseNode([]byte(written))
+		err := row.Scan(&r.producer, &r.kind, &r.object, &r.hosts)
 		return r, err
 	})
 	if err != nil {
@@ -131,7 +126,7 @@ func getSearch(w http.ResponseWriter, r *http.Request, s *store, scans scans) {
 		WaitingSince *time.Time `json:"waiting_since,omitempty"`
 	}{Rows: []row{}, Truncated: truncated, WaitingSince: since}
 	for _, f := range rows {
-		out.Rows = append(out.Rows, row{f.Producer, f.Kind, json.RawMessage(f.Object.JSON()), f.Hosts, f.FoundURL()})
+		out.Rows = append(out.Rows, row{f.producer, f.kind, json.RawMessage(f.object), f.hosts, f.foundURL()})
 	}
 	writeJSON(w, out)
 }

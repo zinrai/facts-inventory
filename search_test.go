@@ -21,7 +21,7 @@ func TestSearchFindsAnObjectAndCountsItsHosts(t *testing.T) {
 		m match
 	}{{"openssl", matchIs}, {"open", matchPrefix}} {
 		matches := mustSearch(t, s, tc.q, tc.m)
-		if len(matches) != 1 || matches[0].Hosts != 2 || matches[0].Object.Get("version").Text() != "3.0.1" {
+		if len(matches) != 1 || matches[0].hosts != 2 || textOf(matches[0].object, "version") != "3.0.1" {
 			t.Fatalf("search %q (%s) = %+v, want openssl 3.0.1 on 2 hosts", tc.q, tc.m, matches)
 		}
 		if hosts := mustFound(t, h, matches[0]); len(hosts) != 2 {
@@ -36,7 +36,7 @@ func TestAStartIsSearchedForAsItIsTyped(t *testing.T) {
 
 	for _, q := range []string{"lib_", "lib_100%"} {
 		matches := mustSearch(t, s, q, matchPrefix)
-		if len(matches) != 1 || matches[0].Object.Get("name").Text() != "lib_100%" {
+		if len(matches) != 1 || textOf(matches[0].object, "name") != "lib_100%" {
 			t.Errorf("search for what starts with %q = %+v, want lib_100%% alone", q, matches)
 		}
 	}
@@ -51,7 +51,7 @@ func TestPatchedHostDropsOutOfTheSearch(t *testing.T) {
 
 	got := map[string]int{}
 	for _, m := range mustSearch(t, s, "openssl", matchIs) {
-		got[m.Object.Get("version").Text()] = m.Hosts
+		got[textOf(m.object, "version")] = m.hosts
 	}
 	if len(got) != 2 || got["3.0.1"] != 1 || got["3.0.2"] != 1 {
 		t.Errorf("hosts by openssl version = %v, want 3.0.1 and 3.0.2 on one host each", got)
@@ -69,7 +69,7 @@ func TestServersOfOneModelAreARowEachWithTheirSerial(t *testing.T) {
 
 	rows := mustSearch(t, s, "PowerEdge R650", matchIs)
 
-	if len(rows) != 3 || rows[0].Hosts != 1 || rows[0].Object.Get("serial").Text() != "SN0000" {
+	if len(rows) != 3 || rows[0].hosts != 1 || textOf(rows[0].object, "serial") != "SN0000" {
 		t.Fatalf("rows = %+v, want a row for each server, whole: nothing here knows that a serial tells two of a model apart", rows)
 	}
 	if hosts := mustFound(t, h, rows[2]); len(hosts) != 1 || hosts[0].Host != "node03" {
@@ -86,7 +86,7 @@ func TestHostIsFoundByAValueOfItsOwn(t *testing.T) {
 
 	rows := mustSearch(t, s, "SN0001", matchIs)
 
-	if len(rows) != 1 || rows[0].Hosts != 1 {
+	if len(rows) != 1 || rows[0].hosts != 1 {
 		t.Fatalf("rows = %+v, want one row of the one host with that serial", rows)
 	}
 	if hosts := mustFound(t, h, rows[0]); len(hosts) != 1 || hosts[0].Host != "node02" {
@@ -102,7 +102,7 @@ func TestHostWithTwoOfAnObjectIsCountedOnce(t *testing.T) {
 
 	rows := mustSearch(t, s, "MZ7L3480", matchIs)
 
-	if len(rows) != 1 || rows[0].Hosts != 3 {
+	if len(rows) != 1 || rows[0].hosts != 3 {
 		t.Fatalf("rows = %+v, want one row of 3 hosts, each with two disks of the model", rows)
 	}
 	if hosts := mustFound(t, h, rows[0]); len(hosts) != 3 {
@@ -126,7 +126,7 @@ func TestHostThatPatchesOnePackageIsStillCountedOnceForThoseItKept(t *testing.T)
 
 	mustPost(t, h, line(hostA, "dpkg", "2026-12-02T00:00:00Z", `{"packages":[{"name":"bash","version":"5.2"},{"name":"openssl","version":"3.0.2"}]}`))
 
-	if rows := mustSearch(t, s, "bash", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "bash", matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("bash = %+v, want the one host, counted once", rows)
 	}
 }
@@ -141,7 +141,7 @@ func TestHostWhoseSerialChangedIsFoundByTheNewOneAlone(t *testing.T) {
 	if rows := mustSearch(t, s, "SN-OLD", matchIs); len(rows) != 0 {
 		t.Errorf("rows for the serial the host had = %+v, want none", rows)
 	}
-	if rows := mustSearch(t, s, "SN-NEW", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "SN-NEW", matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("rows for the serial the host has = %+v, want its one row", rows)
 	}
 	if n := countRows(t, s, "objects"); n != 1 {
@@ -163,7 +163,7 @@ func TestObjectsSeveralHostsHaveComeBeforeAMultitudeOneHostEachHas(t *testing.T)
 	if err != nil || len(rows) != searchLimit || !truncated {
 		t.Fatalf("search = %d rows, truncated %v, %v; want %d and told that it was cut", len(rows), truncated, err, searchLimit)
 	}
-	if rows[0].Hosts != 2 || rows[0].Object.Get("size").Text() != "480G" {
+	if rows[0].hosts != 2 || textOf(rows[0].object, "size") != "480G" {
 		t.Errorf("first row = %+v, want the disk two hosts have: it must not be lost among those one host has", rows[0])
 	}
 }
@@ -181,7 +181,7 @@ func TestObjectIsFoundWhetherOneHostHasItOrSeveral(t *testing.T) {
 	oneAgain := mustSearch(t, s, "openssl", matchIs)
 
 	for i, rows := range [][]searchRow{one, two, oneAgain} {
-		if want := []int{1, 2, 1}[i]; len(rows) != 1 || rows[0].Hosts != want {
+		if want := []int{1, 2, 1}[i]; len(rows) != 1 || rows[0].hosts != want {
 			t.Errorf("after step %d: rows = %+v, want openssl once with %d hosts", i+1, rows, want)
 		}
 	}
@@ -227,7 +227,7 @@ func TestValueTooLongToFindIsStoredAndTheRestOfItsObjectIsFound(t *testing.T) {
 	if rows := mustSearch(t, s, long, matchIs); len(rows) != 0 {
 		t.Errorf("rows for the long text = %+v, want none: it is not findable", rows)
 	}
-	if rows := mustSearch(t, s, "SER0199-"+long[:40], matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "SER0199-"+long[:40], matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("rows for the serial of the last of 200 disks = %+v, want the host", rows)
 	}
 }
@@ -250,22 +250,19 @@ func TestTwoHostsOfOneRequestThatLoseAnObjectAreBothOffItsCount(t *testing.T) {
 	mustPost(t, h, line(hostA, "dpkg", "2026-12-02T00:00:00Z", is)+line(hostB, "dpkg", "2026-12-02T00:00:00Z", is))
 
 	rows := mustSearch(t, s, "openssl", matchIs)
-	if len(rows) != 1 || rows[0].Hosts != 2 || rows[0].Object.Get("version").Text() != "3.0.2" {
+	if len(rows) != 1 || rows[0].hosts != 2 || textOf(rows[0].object, "version") != "3.0.2" {
 		t.Errorf("rows = %+v, want 3.0.2 on both hosts and 3.0.1 on none", rows)
 	}
 }
 
-// What the tests read of an object.
-
-func (n node) Text() string { return n.scalar }
-
-func (n node) Get(key string) node {
-	for _, m := range n.members {
-		if m.Key == key {
-			return m.Value
-		}
+// textOf is the string a search row's object has under key.
+func textOf(object, key string) string {
+	var members map[string]any
+	if err := json.Unmarshal([]byte(object), &members); err != nil {
+		return ""
 	}
-	return node{}
+	s, _ := members[key].(string)
+	return s
 }
 
 func TestSearchTellsSinceWhenWhatItDoesNotKnowYetHasWaited(t *testing.T) {

@@ -24,7 +24,7 @@ func scanRequests(t *testing.T, h described, s *store) []string {
 		"/api/hosts?oldest_before=2026-12-02T00:00:00Z",
 		"/api/hosts?received_before=2026-12-02T00:00:00Z",
 		"/api/search?q=open&match=prefix",
-		mustSearch(t, s, "libc6", matchIs)[0].FoundURL(),
+		mustSearch(t, s, "libc6", matchIs)[0].foundURL(),
 	}
 }
 
@@ -32,7 +32,7 @@ func TestScanBeyondThoseServedAtOnceIsRefusedWhileARequestByAKeyIsAnswered(t *te
 	h, s, scans := mustHandlerOfScans(t)
 	mustPost(t, h, line(hostA, "dpkg", "2026-12-01T00:00:00Z", `{"packages":[{"name":"openssl"}]}`))
 	requests := scanRequests(t, h, s)
-	oneHost, fewHosts := mustSearch(t, s, "openssl", matchIs)[0].FoundURL(), mustSearch(t, s, "zlib1g", matchIs)[0].FoundURL()
+	oneHost, fewHosts := mustSearch(t, s, "openssl", matchIs)[0].foundURL(), mustSearch(t, s, "zlib1g", matchIs)[0].foundURL()
 	mustTakeEveryPlace(t, scans)
 
 	for _, url := range requests {

@@ -67,7 +67,7 @@ func TestDeletedHostIsGoneFromTheHostsTheRecordsAndTheSearch(t *testing.T) {
 	if lines := latestLines(t, s, hostA); len(lines) != 0 {
 		t.Errorf("records of the deleted host = %q, want none", lines)
 	}
-	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].Hosts != 1 {
+	if rows := mustSearch(t, s, "openssl", matchIs); len(rows) != 1 || rows[0].hosts != 1 {
 		t.Errorf("search = %+v, want openssl on the one host left", rows)
 	}
 }
@@ -130,7 +130,7 @@ func TestHostDeletedAndSendingAgainBeforeTheSearchKnowsIsCountedOnce(t *testing.
 	mustMakeSearchable(t, s)
 
 	rows := mustSearch(t, s, "openssl", matchIs)
-	if len(rows) != 1 || rows[0].Hosts != 2 {
+	if len(rows) != 1 || rows[0].hosts != 2 {
 		t.Fatalf("rows = %+v, want openssl on 2 hosts: the one that was deleted is there again, once", rows)
 	}
 	if hosts, links := mustFound(t, h, rows[0]), countRows(t, s, "host_objects"); len(hosts) != 2 || links != 2 {
