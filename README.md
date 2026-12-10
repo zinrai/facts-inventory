@@ -280,10 +280,6 @@ little; one that changed nothing does not wait at all.
 
 A value with `\u0000` in it is in its record and is not searched for.
 
-A database that holds the tables of a facts-inventory that kept the
-records another way is refused on start. Give an empty one: the hosts
-send their records again, and it holds in a day what the other held.
-
 ## Development
 
 [docker-compose.yml](docker-compose.yml) runs facts-inventory, built from

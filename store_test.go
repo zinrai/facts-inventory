@@ -34,34 +34,10 @@ func TestStartingBesideARequestInFlightFailsNeither(t *testing.T) {
 	}
 }
 
-func TestTablesOfAnEarlierFactsInventoryStopTheStart(t *testing.T) {
-	config := mustSchema(t)
-	before := mustOpenPool(t, config)
-	mustExec(t, before, "CREATE TABLE latest (machine_id text, producer text, kind text)")
-
-	s, err := openStore(context.Background(), config.Copy())
-
-	if err == nil {
-		s.close()
-		t.Error("the start went on over a table that keeps records by machine_id")
-	}
-}
-
 func startAndStop(config *pgxpool.Config) error {
 	s, err := openStore(context.Background(), config.Copy())
 	if err == nil {
 		s.close()
 	}
 	return err
-}
-
-// mustOpenPool connects without a store, which would make its tables.
-func mustOpenPool(t *testing.T, config *pgxpool.Config) *pgxpool.Pool {
-	t.Helper()
-	pool, err := pgxpool.NewWithConfig(context.Background(), config.Copy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
 }

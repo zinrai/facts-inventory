@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,43 +27,14 @@ func openStore(ctx context.Context, config *pgxpool.Config) (*store, error) {
 		return nil, err
 	}
 	s := &store{pool: pool}
-	if err := s.prepare(ctx); err != nil {
+	// Nothing is made from the records here: what is derived from a record
+	// is derived after it arrives, by makeSearchable, so a start takes as
+	// long with a hundred thousand hosts as with none.
+	if err := s.applySchema(ctx); err != nil {
 		pool.Close()
 		return nil, err
 	}
 	return s, nil
-}
-
-// prepare makes the database ready for requests. Nothing is made from the
-// records here: what is derived from a record is derived after it
-// arrives, by makeSearchable, so a start takes as long with a hundred
-// thousand hosts as with none.
-func (s *store) prepare(ctx context.Context) error {
-	if err := s.refuseTablesOfBefore(ctx); err != nil {
-		return err
-	}
-	return s.applySchema(ctx)
-}
-
-// refuseTablesOfBefore stops on the tables of a facts-inventory that kept
-// the records by machine_id, a host's own values with its links, the
-// objects with what their records named per host, or the objects as
-// jsonb. Each by a column it had and this one has not. No migration: the
-// hosts send their records again, and a database made again holds in a
-// day what this one held.
-func (s *store) refuseTablesOfBefore(ctx context.Context) error {
-	var before bool
-	err := s.pool.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = current_schema()
-                 AND (table_name, column_name) IN (('latest', 'machine_id'), ('host_objects', 'own'), ('objects', 'per_host'), ('objects', 'obj')))`).Scan(&before)
-	if err != nil {
-		return err
-	}
-	if before {
-		return errors.New("the database holds the tables of an earlier facts-inventory; give an empty database, and the hosts send their records again")
-	}
-	return nil
 }
 
 // applySchema applies the schema on every start, not through a migration
