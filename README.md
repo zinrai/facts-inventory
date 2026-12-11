@@ -11,7 +11,9 @@ same API.
 It checks every line against the record form of
 [facts-record](https://github.com/zinrai/facts-record),
 and treats records the same way whatever their kind. What a kind's data
-means, and what to do about it, is left to its clients.
+means, and what to do about it, is left to its clients. Why the facts
+family is built this way is in
+[facts-design](https://github.com/zinrai/facts-design).
 
 ## Requirements
 
