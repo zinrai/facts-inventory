@@ -5,7 +5,8 @@ info:
   description: |-
     What is added is added beside what is there: a path, a parameter and a
     property keep their meaning. A client ignores the properties it does
-    not know.
+    not know. A request with a parameter its operation does not have is
+    refused with 400, not answered as if it had not asked.
 
     A status of 400 or above comes with a text for a person, not for a
     client to read.
@@ -43,6 +44,8 @@ paths:
             text/plain:
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/Refused"
         "413":
           $ref: "#/components/responses/Refused"
         "422":
@@ -166,6 +169,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HostRecords"
+        "400":
+          $ref: "#/components/responses/Refused"
         "404":
           description: No record of the host is kept.
           content:
@@ -189,6 +194,8 @@ paths:
       responses:
         "204":
           description: Deleted.
+        "400":
+          $ref: "#/components/responses/Refused"
         "404":
           description: No record of the host is kept.
           content:

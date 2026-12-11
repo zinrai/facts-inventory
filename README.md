@@ -132,7 +132,9 @@ What follows is what to ask for what.
 
 What is added to these requests and responses is added beside what is
 there: a path, a parameter and a property keep their meaning. A client
-ignores the properties it does not know.
+ignores the properties it does not know. A request with a parameter its
+operation does not have is refused with `400`, not answered as if it had
+not asked.
 
 ### Records
 

@@ -83,6 +83,53 @@ func TestEveryOperationAnswersAsTheSpecificationDescribes(t *testing.T) {
 	}
 }
 
+// A parameter of a later facts-inventory must not be read as none: the
+// answer would be to another question.
+func TestParameterAnOperationDoesNotHaveIsRefused(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	for _, operation := range operations(specification) {
+		method, path, _ := strings.Cut(operation, " ")
+		url := strings.ReplaceAll(path, "{machine_id}", hostA) + "?later=1"
+		answer := httptest.NewRecorder()
+		h.ServeHTTP(answer, httptest.NewRequest(method, url, nil))
+		if answer.Code != http.StatusBadRequest || !strings.Contains(answer.Body.String(), "later is not a parameter") {
+			t.Errorf("%s %s = %d %q, want 400 naming later", method, url, answer.Code, answer.Body.String())
+		}
+	}
+}
+
+// The parameters are named twice, in openapi.yaml and where the
+// operations are served; one named in the first alone would be refused.
+func TestEveryParameterOfTheSpecificationIsOneItsOperationHas(t *testing.T) {
+	h, _ := mustHandler(t)
+
+	for path, item := range specification.Paths.Map() {
+		for method, operation := range item.Operations() {
+			for _, name := range queryParameters(operation) {
+				url := strings.ReplaceAll(path, "{machine_id}", hostA) + "?" + name + "=1"
+				answer := httptest.NewRecorder()
+				// Not held to openapi.yaml: a value of 1 is no question
+				// it describes an answer to, and only the name is tried.
+				h.h.ServeHTTP(answer, httptest.NewRequest(method, url, nil))
+				if strings.Contains(answer.Body.String(), "is not a parameter") {
+					t.Errorf("%s %s = %q, and openapi.yaml names %s", method, url, answer.Body.String(), name)
+				}
+			}
+		}
+	}
+}
+
+func queryParameters(operation *openapi3.Operation) []string {
+	var names []string
+	for _, p := range operation.Parameters {
+		if p.Value.In == "query" {
+			names = append(names, p.Value.Name)
+		}
+	}
+	return names
+}
+
 // operations lists what openapi.yaml describes, as "GET /api/hosts".
 func operations(doc *openapi3.T) []string {
 	var list []string
