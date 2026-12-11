@@ -12,13 +12,16 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// record.schema.json is a verbatim copy of hostfacts', the form every
-// producer prints.
+// record.schema.json is the contract of facts-record, the form every
+// producer prints. A copy in this tree, not read from the module alone:
+// openapi.yaml names it for a line of records, and whatever reads the
+// specification finds it beside it. A test holds the copy to the
+// facts-record go.mod requires.
 //
 //go:embed record.schema.json
 var recordSchemaJSON []byte
 
-const recordSchemaURL = "https://github.com/zinrai/hostfacts/blob/main/record.schema.json"
+const recordSchemaURL = "https://github.com/zinrai/facts-inventory/blob/main/record.schema.json"
 
 var recordSchema = compileRecordSchema()
 
@@ -31,7 +34,7 @@ func compileRecordSchema() *jsonschema.Schema {
 	// Formats asserted, not only annotated: generated_at orders the records
 	// of a host, and one that is not a time could not be ordered.
 	c.AssertFormat()
-	// Named by where hostfacts publishes it, not by a file name: a name
+	// Named by where this tree publishes it, not by a file name: a name
 	// without a scheme is resolved against the working directory, and that
 	// path would appear in every error sent to a host.
 	if err := c.AddResource(recordSchemaURL, doc); err != nil {

@@ -1,10 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "record",
-  "description": "One line of output: one kind of facts about one host. hostfacts and every other producer print records of this form, so that concatenating lines merges them.",
+  "description": "One line of output: one kind of facts about one host. Every producer prints records of this form, so that concatenating lines merges them. Whoever reads a record ignores the properties it does not know.",
   "type": "object",
   "required": ["kind", "kind_version", "host", "machine_id", "generated_at", "producer", "producer_version", "data"],
-  "additionalProperties": false,
   "properties": {
     "kind": { "description": "What data describes.", "type": "string", "minLength": 1 },
     "kind_version": {

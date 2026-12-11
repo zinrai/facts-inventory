@@ -8,8 +8,8 @@ them over HTTP. It has no pages:
 and whatever hands the records to another system is one more client of the
 same API.
 
-It checks every line against hostfacts'
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
+It checks every line against the record form of
+[facts-record](https://github.com/zinrai/facts-record),
 and treats records the same way whatever their kind. What a kind's data
 means, and what to do about it, is left to its clients.
 
@@ -90,8 +90,8 @@ Hosts send their records with whatever HTTP client they have; anything that
 makes this request will do.
 
 `POST /api/records`, with a body of JSON Lines: one record a line, each
-conforming to
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json),
+conforming to the record form of
+[facts-record](https://github.com/zinrai/facts-record),
 lines separated by a newline. A request holds as
 many lines as the client likes; sending the file of one producer per request
 keeps one producer's bad line from holding back the others. A body may be up
@@ -108,7 +108,8 @@ together sends the newest of each.
 - `422`: a line does not conform, or is a second record of its kind for
   its host, and nothing was stored. The body names the line and what is
   wrong with it. A line is one JSON object in UTF-8, with no name twice
-  in an object.
+  in an object. A property the record form does not have is nothing
+  wrong: the record is stored and given out with it.
 - `413`: the body is larger than 32 MiB.
 - `500`: storing failed, and nothing was stored; send the lines again.
 
@@ -138,7 +139,7 @@ ignores the properties it does not know.
 `GET /api/records?machine_id=ID` answers the latest records of a host, and
 `GET /api/records?producer=P&kind=K` those of one kind of every host, as
 JSON Lines, each line as its host sent it, so what it sends is what
-[record.schema.json](https://github.com/zinrai/hostfacts/blob/main/record.schema.json)
+[facts-record](https://github.com/zinrai/facts-record)
 describes. One of the two is required, and each parameter narrows the
 records. The second is the request for what feeds another system: the
 packages of every host are `?producer=hostfacts-dpkg&kind=dpkg`.

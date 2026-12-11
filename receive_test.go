@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
+
+	factsrecord "github.com/zinrai/facts-record"
 )
 
 func TestNewerRecordReplacesTheLatest(t *testing.T) {
@@ -92,6 +95,29 @@ func TestLineThatIsNotOneRecordAsJSONTextIsRefused(t *testing.T) {
 	}
 	if got := latestLines(t, s, hostA); len(got) != 0 {
 		t.Errorf("latest = %q, want nothing stored", got)
+	}
+}
+
+// A producer that follows a later version of the record form prints a
+// property this facts-inventory does not know; its hosts must not grow
+// stale for it, and what reads their records gets them whole.
+func TestRecordWithAPropertyTheFormDoesNotHaveIsKeptAsSent(t *testing.T) {
+	h, _ := mustHandler(t)
+	sent := `{"kind":"dpkg","kind_version":1,"host":"node01","machine_id":"` + hostA + `","generated_at":"2026-12-01T00:00:00Z","producer":"hostfacts-dpkg","producer_version":"9.9.9","data":{"packages":[]},"site":"tokyo"}` + "\n"
+
+	mustPost(t, h, sent)
+
+	if got := get(t, h, "/api/records?machine_id="+hostA); got != sent {
+		t.Errorf("record = %q, want it as sent, %q", got, sent)
+	}
+}
+
+// Raising the facts-record go.mod requires changes the contract checked
+// here only with this file, which the specification names too.
+func TestRecordSchemaIsThatOfTheFactsRecordRequired(t *testing.T) {
+	if !bytes.Equal(recordSchemaJSON, factsrecord.Schema) {
+		t.Error(`record.schema.json is not that of the facts-record go.mod requires; replace it:
+cp "$(go list -m -f '{{.Dir}}' github.com/zinrai/facts-record)/record.schema.json" .`)
 	}
 }
 
